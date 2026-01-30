@@ -6,17 +6,21 @@ interface IElectronAPI {
   // 1. 导航功能
   navigateTo: (url: string) => Promise<{ success: boolean; error?: string }>;
 
-  // 2. 视图高度调整
+  // 2. 视图模式 (控制窗口高度 10px/60px)
   setViewMode: (visible: boolean) => void;
 
-  // 3. 监听快捷键/信号
+  // 3. 监听搜索栏快捷键
   onToggleSearchBar: (callback: () => void) => void;
 
-  // 🟢 4. 新增：切换置顶状态
+  // 4. 切换置顶状态
   toggleAlwaysOnTop: () => void;
-
-  // 🟢 5. 新增：监听置顶状态变化 (带一个 boolean 参数)
   onAlwaysOnTopChanged: (callback: (isPinned: boolean) => void) => void;
+
+  // 🟢 5. 强制单页模式 (新增)
+  toggleForceSinglePage: () => void;
+  onForceSinglePageChanged: (callback: (isForce: boolean) => void) => void;
+
+  // 🔴 已删除：goBack (因为侧边栏被移除了，这个接口也不需要了)
 }
 
 declare global {

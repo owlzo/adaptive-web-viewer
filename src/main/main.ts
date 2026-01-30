@@ -9,17 +9,22 @@ import { isValidTargetUrl } from './utils/validators';
 let mainWindow: BrowserWindow | null = null;
 let viewManager: ViewManager | null = null;
 
+// 🟢 关键变量：记录当前是否强制单页 (默认为 true)
+let isForceSinglePage = true;
+
 function createWindow() {
   let preloadPath = path.join(__dirname, 'preload/index.js');
-  if (!fs.existsSync(preloadPath)) {
-    preloadPath = path.join(__dirname, 'index.js');
-  }
+  if (!fs.existsSync(preloadPath)) preloadPath = path.join(__dirname, 'index.js');
+
+  let iconPath = path.join(__dirname, '../../resources/icon.ico');
+  if (!fs.existsSync(iconPath)) iconPath = path.join(process.cwd(), 'resources/icon.ico');
 
   mainWindow = new BrowserWindow({
     width: 1200, height: 800,
-    minWidth: 1, minHeight: 1,
+    minWidth: 300, minHeight: 1,
     frame: true,
     autoHideMenuBar: true,
+    icon: iconPath,
     webPreferences: {
       preload: preloadPath,
       sandbox: false,
@@ -31,75 +36,73 @@ function createWindow() {
   mainWindow.removeMenu();
 
   viewManager = new ViewManager(mainWindow);
-  // 初始化：默认为“收起状态”
   viewManager.setBounds(false);
+
+  // 🟢 初始化时同步状态
+  viewManager.setForceSinglePage(isForceSinglePage);
 
   if (process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
   } else {
-    // 🟢 修复：尝试多种可能的路径
-    // 你的打包结构是 dist-electron/main.js 和 dist/renderer/index.html
-    // 所以正确路径应该是 ../dist/renderer/index.html
-
     let htmlPath = path.join(__dirname, '../dist/renderer/index.html');
-
-    // 如果找不到（兼容某些特殊的打包配置），再试试原来的路径
-    if (!fs.existsSync(htmlPath)) {
-      htmlPath = path.join(__dirname, '../renderer/index.html');
-    }
-
+    if (!fs.existsSync(htmlPath)) htmlPath = path.join(__dirname, '../renderer/index.html');
     mainWindow.loadFile(htmlPath);
   }
-  //mainWindow.webContents.openDevTools({ mode: 'detach' });
 
+  // 拦截 Main Window 的跳转 (也遵循强制逻辑)
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (isValidTargetUrl(url)) shell.openExternal(url);
+    if (isValidTargetUrl(url)) {
+        if (isForceSinglePage) {
+            viewManager?.loadURL(url);
+        } else {
+            shell.openExternal(url);
+        }
+    }
     return { action: 'deny' };
   });
 }
 
 // --- IPC 监听 ---
+
 ipcMain.handle('navigate-to', async (_, url: string) => {
   if (!isValidTargetUrl(url)) return { success: false, error: 'Invalid URL Protocol' };
-  try {
-    viewManager?.loadURL(url);
-    return { success: true };
-  } catch (e) {
-    return { success: false, error: 'Navigation failed' };
-  }
+  viewManager?.loadURL(url);
+  return { success: true };
 });
 
 ipcMain.on('set-view-mode', (_, isExpanded: boolean) => {
   viewManager?.setBounds(isExpanded);
 });
 
-// 🟢 新增：监听“切换置顶”请求
-ipcMain.on('toggle-always-on-top', (event) => {
+ipcMain.on('toggle-always-on-top', () => {
   if (!mainWindow) return;
-
-  // 1. 获取当前状态
-  const isTop = mainWindow.isAlwaysOnTop();
-
-  // 2. 取反（如果原来是置顶，就取消；反之亦然）
-  const newState = !isTop;
+  const newState = !mainWindow.isAlwaysOnTop();
   mainWindow.setAlwaysOnTop(newState);
-
-  // 3. 把新状态发回给前端，以便更新按钮样式
-  // 注意：这里我们复用 webContents 发送消息
   mainWindow.webContents.send('always-on-top-changed', newState);
+});
+
+// 🟢 核心修复：监听切换强制单页模式
+// 如果缺少这段代码，点击按钮将没有任何反应
+ipcMain.on('toggle-force-single-page', () => {
+    if (!mainWindow || !viewManager) return;
+
+    // 1. 切换状态变量
+    isForceSinglePage = !isForceSinglePage;
+
+    // 2. 通知 ViewManager 改变拦截逻辑
+    viewManager.setForceSinglePage(isForceSinglePage);
+
+    // 3. 通知 前端 (App.tsx) 更新按钮图标
+    mainWindow.webContents.send('force-single-page-changed', isForceSinglePage);
 });
 
 // --- App 生命周期 ---
 app.whenReady().then(() => {
   logger.info('App Starting...');
   createWindow();
-
-  // 快捷键仅作备用
   globalShortcut.register('CommandOrControl+L', () => {
     mainWindow?.webContents.send('toggle-search-bar');
   });
 });
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
-});
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

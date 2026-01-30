@@ -6,100 +6,87 @@ const App: React.FC = () => {
   const [url, setUrl] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
-  // 🟢 新增：记录是否置顶的状态
   const [isPinned, setIsPinned] = useState(false);
-  // 同步高度给主进程
+  const [isForcePage, setIsForcePage] = useState(true);
+
   useEffect(() => {
     if (window.electron && window.electron.setViewMode) {
       window.electron.setViewMode(isExpanded);
     }
   }, [isExpanded]);
 
-  // 监听快捷键
   useEffect(() => {
-    if (window.electron && window.electron.onToggleSearchBar) {
-      window.electron.onToggleSearchBar(() => {
-        setIsExpanded(prev => !prev);
-      });
+    if (window.electron) {
+      window.electron.onToggleSearchBar(() => setIsExpanded(p => !p));
+      window.electron.onAlwaysOnTopChanged((s) => setIsPinned(s));
+      window.electron.onForceSinglePageChanged &&
+      window.electron.onForceSinglePageChanged((s) => setIsForcePage(s));
     }
   }, []);
 
-  // 🟢 新增：监听置顶状态变化
-  useEffect(() => {
-    if (window.electron && window.electron.onAlwaysOnTopChanged) {
-      window.electron.onAlwaysOnTopChanged((newState: boolean) => {
-        setIsPinned(newState);
-      });
-    }
-  }, []);
-  const handleTogglePin = () => {
-    if (window.electron && window.electron.toggleAlwaysOnTop) {
-      window.electron.toggleAlwaysOnTop();
-    }
-  };
   const handleNavigate = async () => {
     let target = url.trim();
     if (!target) return;
     if (!/^https?:\/\//i.test(target)) target = `https://${target}`;
-
     setIsLoading(true);
     try {
       await window.electron.navigateTo(target);
-      setIsExpanded(false); // 成功后自动收起
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setIsLoading(false);
-    }
+      setIsExpanded(false);
+    } catch (err) { console.error(err); } finally { setIsLoading(false); }
   };
 
-  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') handleNavigate();
-  };
+  const handleTogglePin = () => window.electron?.toggleAlwaysOnTop && window.electron.toggleAlwaysOnTop();
+  const handleToggleForce = () => window.electron?.toggleForceSinglePage && window.electron.toggleForceSinglePage();
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => { if (e.key === 'Enter') handleNavigate(); };
 
-return (
-    <div className={`control-container ${isExpanded ? 'expanded' : 'collapsed'}`}>
+  return (
+    <div className="app-container">
 
-      {isExpanded && (
-        <div className="input-area">
-          {/* 🟢 新增：图钉按钮 */}
-          <button
-            onClick={handleTogglePin}
-            className={`action-btn pin-btn ${isPinned ? 'active' : ''}`}
-            title={isPinned ? "取消置顶" : "窗口置顶"}
-          >
-            {/* 这里用 Emoji 代替图标，简单直接 */}
-            {isPinned ? '📌' : '📍'}
-          </button>
+      {/* 顶部搜索栏 */}
+      <div className={`top-bar ${isExpanded ? 'expanded' : 'collapsed'}`}>
+        {isExpanded ? (
+          <div className="input-area">
 
-          <input
-            type="text"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="输入网址..."
-            className="url-input"
-            autoFocus
-          />
-          <button onClick={handleNavigate} className="action-btn go-btn">Go</button>
+            {/* 🟢 1. 强制单页开关 (放回顶部) */}
+            <button
+                className={`action-btn icon-btn ${isForcePage ? 'active-mode' : ''}`}
+                onClick={handleToggleForce}
+                title={isForcePage ? "当前页强制打开: 开启" : "当前页强制打开: 关闭 (允许跳转浏览器)"}
+            >
+                {isForcePage ? '🔗' : '🌏'}
+            </button>
 
-          <button
-            onClick={() => setIsExpanded(false)}
-            className="action-btn close-btn"
-          >
-            ×
-          </button>
-        </div>
-      )}
+            {/* 🟢 2. 置顶开关 (放回顶部) */}
+            <button
+                className={`action-btn icon-btn ${isPinned ? 'active-pin' : ''}`}
+                onClick={handleTogglePin}
+                title={isPinned ? "取消置顶" : "窗口置顶"}
+            >
+                {isPinned ? '📌' : '📍'}
+            </button>
 
-      {!isExpanded && (
-        <div
-          className="handle-bar"
-          onClick={() => setIsExpanded(true)}
-          title="点击展开"
-        >
-           <div className="handle-indicator"></div>
-        </div>
-      )}
+            <input
+              type="text"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="输入网址..."
+              className="url-input"
+              autoFocus
+            />
+            <button onClick={handleNavigate} className="action-btn go-btn">
+                {isLoading ? '...' : 'Go'}
+            </button>
+            <button onClick={() => setIsExpanded(false)} className="action-btn close-btn">×</button>
+          </div>
+        ) : (
+          <div className="handle-bar" onClick={() => setIsExpanded(true)} title="展开搜索">
+              <div className="handle-indicator"></div>
+          </div>
+        )}
+      </div>
+
+      {/* 🔴 删除了 side-bar 部分，界面回归纯净 */}
 
     </div>
   );
