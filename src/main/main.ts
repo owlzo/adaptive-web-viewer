@@ -44,13 +44,13 @@ function createWindow() {
   viewManager.setForceSinglePage(isForceSinglePage);
 
   // 🟢 注册 ESC 最小化监听 (对主窗口)
-  setupEscHandler(mainWindow.webContents);
+  //setupEscHandler(mainWindow.webContents);
 
   // 🟢 注册 ESC 最小化监听 (对网页视图，需等待创建)
-  const viewContents = viewManager.getWebContents();
-  if (viewContents) {
-    setupEscHandler(viewContents);
-  }
+  //const viewContents = viewManager.getWebContents();
+  //if (viewContents) {
+  //  setupEscHandler(viewContents);
+  //}
 
   if (process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
@@ -82,15 +82,15 @@ function createWindow() {
 }
 
 // 🟢 ESC 监听处理函数
-function setupEscHandler(contents: WebContents) {
-    contents.on('before-input-event', (event, input) => {
-        if (input.type === 'keyDown' && input.key === 'Escape') {
-            if (mainWindow && !mainWindow.isMinimized()) {
-                mainWindow.minimize();
-            }
-        }
-    });
-}
+//function setupEscHandler(contents: WebContents) {
+//    contents.on('before-input-event', (event, input) => {
+//        if (input.type === 'keyDown' && input.key === 'Escape') {
+//            if (mainWindow && !mainWindow.isMinimized()) {
+//                mainWindow.minimize();
+//            }
+//       }
+//    });
+//}
 
 function createTray() {
   let iconPath = path.join(__dirname, '../../resources/icon.ico');
