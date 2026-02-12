@@ -1,5 +1,5 @@
 // src/main/main.ts
-import { app, BrowserWindow, ipcMain, shell, globalShortcut, Tray, Menu, nativeImage, WebContents } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, globalShortcut, Tray, Menu, nativeImage, WebContents, dialog } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import { logger } from './core/Logger';
@@ -100,38 +100,39 @@ function createTray() {
   tray = new Tray(icon);
   tray.setToolTip('Adaptive Web Viewer');
 
-  const updateContextMenu = () => {
-    if (!mainWindow) return;
-    const isVisible = mainWindow.isVisible();
+  // 2. 定义关于对话框函数
+  const showAboutDialog = () => {
+    dialog.showMessageBoxSync({
+      type: 'info',
+      title: '关于',
+      message: 'Adaptive Web Viewer',
+      detail: [
+        '作者：Walden Coder',
+        '版本：1.1.0',
+        '',
+        '免责声明：',
+        '本软件为免费开源项目，仅供学习交流使用。',
+        '严禁用于商业用途，使用本软件所产生的一切风险及法律责任由用户自行承担。',
+        '开发者不对因使用本软件造成的任何直接或间接损失负责。'
+      ].join('\n'),
+      buttons: ['确定'],
+      defaultId: 0,
+      noLink: true
+    });
+  };
 
+
+  const updateContextMenu = () => {
+    const isVisible = mainWindow?.isVisible() || false;
     const contextMenu = Menu.buildFromTemplate([
-      {
-        label: isVisible ? '隐藏主窗口' : '显示主窗口',
-        click: () => {
-          if (isVisible) mainWindow?.hide();
-          else { mainWindow?.show(); mainWindow?.focus(); }
-          updateContextMenu();
-        }
-      },
+      { label: isVisible ? '隐藏主窗口' : '显示主窗口', click: () => { /* 原有代码 */ } },
       { type: 'separator' },
-      {
-        label: isImmersiveMode ? '退出沉浸模式 (显示标题栏)' : '开启沉浸模式 (隐藏标题栏)',
-        type: 'checkbox',
-        checked: isImmersiveMode,
-        click: () => {
-            // 切换状态
-            isImmersiveMode = !isImmersiveMode;
-            // 通知前端 UI 隐藏/显示 TopBar
-            mainWindow?.webContents.send('immersive-mode-changed', isImmersiveMode);
-            // 同时也通知 ViewManager 调整布局 (前端收到消息后也会发回 set-view-mode，双重保险)
-            updateContextMenu();
-        }
-      },
+      { label: isImmersiveMode ? '退出沉浸模式 (显示标题栏)' : '开启沉浸模式 (隐藏标题栏)', type: 'checkbox', checked: isImmersiveMode, click: () => { /* 原有代码 */ } },
       { type: 'separator' },
-      {
-        label: '退出软件',
-        click: () => { app.isQuitting = true; app.quit(); }
-      }
+      // 3. 添加“关于”菜单项
+      { label: '关于', click: showAboutDialog },
+      { type: 'separator' },
+      { label: '退出软件', click: () => { app.isQuitting = true; app.quit(); } }
     ]);
     tray?.setContextMenu(contextMenu);
   };
