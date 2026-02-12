@@ -1,19 +1,18 @@
 // src/main/core/ViewManager.ts
-
 import { BrowserView, BrowserWindow, shell, WebContents } from 'electron';
 import { logger } from './Logger';
 import { debounce } from '../utils/validators';
 import { layoutFixerScript } from '../scripts/layoutFixer';
 
 const BASE_DESIGN_WIDTH = 1920;
-// 🔴 删除了 SIDEBAR_WIDTH
 
 export class ViewManager {
     private mainWindow: BrowserWindow;
     private view: BrowserView | null = null;
-    private isExpanded: boolean = false;
 
-    // 强制单页模式开关 (默认开启)
+    // 状态记录
+    private isExpanded: boolean = false;
+    private isImmersive: boolean = false;
     private isForceSinglePage: boolean = true;
 
     constructor(window: BrowserWindow) {
@@ -23,7 +22,6 @@ export class ViewManager {
 
     public setForceSinglePage(enable: boolean) {
         this.isForceSinglePage = enable;
-        logger.info(`Force Single Page Mode: ${enable}`);
     }
 
     private init() {
@@ -42,26 +40,21 @@ export class ViewManager {
 
             this.view.webContents.setWindowOpenHandler((details) => {
                 const { url } = details;
-                // 1. 强制单页模式 -> 内部加载
                 if (this.isForceSinglePage) {
-                    if (url.startsWith('http')) {
-                        this.loadURL(url);
-                    }
+                    if (url.startsWith('http')) this.loadURL(url);
                     return { action: 'deny' };
                 }
-                // 2. 允许浏览器打开
-                if (url.startsWith('http')) {
-                    shell.openExternal(url);
-                }
+                if (url.startsWith('http')) shell.openExternal(url);
                 return { action: 'deny' };
             });
 
             this.mainWindow.setBrowserView(this.view);
 
-            this.setBounds(false);
+            // 初始布局
+            this.updateBounds();
 
             this.mainWindow.on('resize', debounce(() => {
-                this.setBounds(this.isExpanded);
+                this.updateBounds();
             }, 60));
 
             logger.info('ViewManager initialized successfully');
@@ -81,17 +74,29 @@ export class ViewManager {
             .catch(err => logger.error(`Failed to load URL: ${url}`, err));
     }
 
-    // 🟢 核心修改：恢复全宽布局
-    public setBounds(isExpanded: boolean) {
+    // 🟢 供外部调用：更新状态并重新布局
+    public setViewStatus(status: { isExpanded: boolean; isImmersive: boolean }) {
+        this.isExpanded = status.isExpanded;
+        this.isImmersive = status.isImmersive;
+        this.updateBounds();
+    }
+
+    public updateBounds() {
         if (!this.view) return;
-        this.isExpanded = isExpanded;
         const bounds = this.mainWindow.getBounds();
-        const topBarHeight = isExpanded ? 60 : 10;
+
+        let topBarHeight = 32; // 默认标题栏高度
+
+        if (this.isImmersive) {
+            topBarHeight = 0; // 沉浸模式：完全无边框
+        } else if (this.isExpanded) {
+            topBarHeight = 80; // 展开模式：标题栏(32) + 搜索框(48)
+        }
 
         this.view.setBounds({
-            x: 0,             // 🔴 左边距归零
+            x: 0,
             y: topBarHeight,
-            width: bounds.width, // 🔴 宽度占满，不再减去 sidebar
+            width: bounds.width,
             height: bounds.height - topBarHeight
         });
 

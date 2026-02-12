@@ -1,5 +1,5 @@
 // src/main/main.ts
-import { app, BrowserWindow, ipcMain, shell, globalShortcut } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, globalShortcut, Tray, Menu, nativeImage, WebContents } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import { logger } from './core/Logger';
@@ -8,9 +8,13 @@ import { isValidTargetUrl } from './utils/validators';
 
 let mainWindow: BrowserWindow | null = null;
 let viewManager: ViewManager | null = null;
-
-// 🟢 关键变量：记录当前是否强制单页 (默认为 true)
 let isForceSinglePage = true;
+let tray: Tray | null = null;
+
+// 记录沉浸状态（主进程维护一份，用于托盘菜单勾选）
+let isImmersiveMode = false;
+
+declare global { namespace Electron { interface App { isQuitting?: boolean; } } }
 
 function createWindow() {
   let preloadPath = path.join(__dirname, 'preload/index.js');
@@ -22,7 +26,7 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200, height: 800,
     minWidth: 300, minHeight: 1,
-    frame: true,
+    frame: false, // 🟢 关键：无系统边框，完全自定义
     autoHideMenuBar: true,
     icon: iconPath,
     webPreferences: {
@@ -36,10 +40,17 @@ function createWindow() {
   mainWindow.removeMenu();
 
   viewManager = new ViewManager(mainWindow);
-  viewManager.setBounds(false);
-
-  // 🟢 初始化时同步状态
+  viewManager.updateBounds(); // 初始布局
   viewManager.setForceSinglePage(isForceSinglePage);
+
+  // 🟢 注册 ESC 最小化监听 (对主窗口)
+  setupEscHandler(mainWindow.webContents);
+
+  // 🟢 注册 ESC 最小化监听 (对网页视图，需等待创建)
+  const viewContents = viewManager.getWebContents();
+  if (viewContents) {
+    setupEscHandler(viewContents);
+  }
 
   if (process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
@@ -49,7 +60,6 @@ function createWindow() {
     mainWindow.loadFile(htmlPath);
   }
 
-  // 拦截 Main Window 的跳转 (也遵循强制逻辑)
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (isValidTargetUrl(url)) {
         if (isForceSinglePage) {
@@ -60,18 +70,90 @@ function createWindow() {
     }
     return { action: 'deny' };
   });
+
+  // 窗口关闭隐藏逻辑
+  mainWindow.on('close', (event) => {
+    if (!app.isQuitting) {
+      event.preventDefault();
+      mainWindow?.hide();
+      return false;
+    }
+  });
+}
+
+// 🟢 ESC 监听处理函数
+function setupEscHandler(contents: WebContents) {
+    contents.on('before-input-event', (event, input) => {
+        if (input.type === 'keyDown' && input.key === 'Escape') {
+            if (mainWindow && !mainWindow.isMinimized()) {
+                mainWindow.minimize();
+            }
+        }
+    });
+}
+
+function createTray() {
+  let iconPath = path.join(__dirname, '../../resources/icon.ico');
+  if (!fs.existsSync(iconPath)) iconPath = path.join(process.cwd(), 'resources/icon.ico');
+  const icon = nativeImage.createFromPath(iconPath);
+
+  tray = new Tray(icon);
+  tray.setToolTip('Adaptive Web Viewer');
+
+  const updateContextMenu = () => {
+    if (!mainWindow) return;
+    const isVisible = mainWindow.isVisible();
+
+    const contextMenu = Menu.buildFromTemplate([
+      {
+        label: isVisible ? '隐藏主窗口' : '显示主窗口',
+        click: () => {
+          if (isVisible) mainWindow?.hide();
+          else { mainWindow?.show(); mainWindow?.focus(); }
+          updateContextMenu();
+        }
+      },
+      { type: 'separator' },
+      {
+        label: isImmersiveMode ? '退出沉浸模式 (显示标题栏)' : '开启沉浸模式 (隐藏标题栏)',
+        type: 'checkbox',
+        checked: isImmersiveMode,
+        click: () => {
+            // 切换状态
+            isImmersiveMode = !isImmersiveMode;
+            // 通知前端 UI 隐藏/显示 TopBar
+            mainWindow?.webContents.send('immersive-mode-changed', isImmersiveMode);
+            // 同时也通知 ViewManager 调整布局 (前端收到消息后也会发回 set-view-mode，双重保险)
+            updateContextMenu();
+        }
+      },
+      { type: 'separator' },
+      {
+        label: '退出软件',
+        click: () => { app.isQuitting = true; app.quit(); }
+      }
+    ]);
+    tray?.setContextMenu(contextMenu);
+  };
+
+  updateContextMenu();
+  tray.on('click', () => {
+    if (mainWindow) { mainWindow.show(); mainWindow.focus(); }
+  });
 }
 
 // --- IPC 监听 ---
-
 ipcMain.handle('navigate-to', async (_, url: string) => {
   if (!isValidTargetUrl(url)) return { success: false, error: 'Invalid URL Protocol' };
   viewManager?.loadURL(url);
   return { success: true };
 });
 
-ipcMain.on('set-view-mode', (_, isExpanded: boolean) => {
-  viewManager?.setBounds(isExpanded);
+// 🟢 响应前端视图状态变化
+ipcMain.on('set-view-mode', (_, status: { isExpanded: boolean; isImmersive: boolean }) => {
+  // 更新 Main 里的状态记录
+  isImmersiveMode = status.isImmersive;
+  viewManager?.setViewStatus(status);
 });
 
 ipcMain.on('toggle-always-on-top', () => {
@@ -81,28 +163,27 @@ ipcMain.on('toggle-always-on-top', () => {
   mainWindow.webContents.send('always-on-top-changed', newState);
 });
 
-// 🟢 核心修复：监听切换强制单页模式
-// 如果缺少这段代码，点击按钮将没有任何反应
 ipcMain.on('toggle-force-single-page', () => {
     if (!mainWindow || !viewManager) return;
-
-    // 1. 切换状态变量
     isForceSinglePage = !isForceSinglePage;
-
-    // 2. 通知 ViewManager 改变拦截逻辑
     viewManager.setForceSinglePage(isForceSinglePage);
-
-    // 3. 通知 前端 (App.tsx) 更新按钮图标
     mainWindow.webContents.send('force-single-page-changed', isForceSinglePage);
 });
+
+// 🟢 窗口控制 IPC
+ipcMain.on('window-minimize', () => mainWindow?.minimize());
+ipcMain.on('window-close', () => mainWindow?.close()); // 触发 hide
 
 // --- App 生命周期 ---
 app.whenReady().then(() => {
   logger.info('App Starting...');
   createWindow();
+  createTray();
+
   globalShortcut.register('CommandOrControl+L', () => {
     mainWindow?.webContents.send('toggle-search-bar');
   });
 });
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+app.on('before-quit', () => { if (tray) tray.destroy(); });
