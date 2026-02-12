@@ -123,19 +123,45 @@ function createTray() {
 
 
   const updateContextMenu = () => {
-    const isVisible = mainWindow?.isVisible() || false;
-    const contextMenu = Menu.buildFromTemplate([
-      { label: isVisible ? '隐藏主窗口' : '显示主窗口', click: () => { /* 原有代码 */ } },
-      { type: 'separator' },
-      { label: isImmersiveMode ? '退出沉浸模式 (显示标题栏)' : '开启沉浸模式 (隐藏标题栏)', type: 'checkbox', checked: isImmersiveMode, click: () => { /* 原有代码 */ } },
-      { type: 'separator' },
-      // 3. 添加“关于”菜单项
-      { label: '关于', click: showAboutDialog },
-      { type: 'separator' },
-      { label: '退出软件', click: () => { app.isQuitting = true; app.quit(); } }
-    ]);
-    tray?.setContextMenu(contextMenu);
-  };
+  const isVisible = mainWindow?.isVisible() || false;
+  const contextMenu = Menu.buildFromTemplate([
+    {
+      label: isVisible ? '隐藏主窗口' : '显示主窗口',
+      click: () => {
+        if (isVisible) {
+          mainWindow?.hide();
+        } else {
+          mainWindow?.show();
+          mainWindow?.focus();
+        }
+        updateContextMenu(); // 刷新菜单，使“隐藏/显示”文字实时变化
+      }
+    },
+    { type: 'separator' },
+    {
+      label: isImmersiveMode ? '退出沉浸模式 (显示标题栏)' : '开启沉浸模式 (隐藏标题栏)',
+      type: 'checkbox',
+      checked: isImmersiveMode,
+      click: () => {
+        // 切换状态
+        isImmersiveMode = !isImmersiveMode;
+        // 通知前端 UI 隐藏/显示 TopBar
+        mainWindow?.webContents.send('immersive-mode-changed', isImmersiveMode);
+        // 同时也通知 ViewManager 调整布局 (前端收到消息后也会发回 set-view-mode，双重保险)
+        viewManager?.setViewStatus({
+          isExpanded: false,   // 沉浸模式下自动收起搜索框（由前端控制，这里传 false 更严谨）
+          isImmersive: isImmersiveMode
+        });
+        updateContextMenu(); // 刷新菜单，更新勾选状态
+      }
+    },
+    { type: 'separator' },
+    { label: '关于', click: showAboutDialog },
+    { type: 'separator' },
+    { label: '退出软件', click: () => { app.isQuitting = true; app.quit(); } }
+  ]);
+  tray?.setContextMenu(contextMenu);
+};
 
   updateContextMenu();
   tray.on('click', () => {
