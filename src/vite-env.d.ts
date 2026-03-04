@@ -25,6 +25,11 @@ interface IElectronAPI {
 
   // 🟢 7. 沉浸模式监听 (新增)
   onImmersiveModeChanged: (callback: (isImmersive: boolean) => void) => void;
+
+  // 🟢 8. 全局隐藏快捷键
+  getHideShortcut: () => Promise<{ success: boolean; shortcut?: string; error?: string }>;
+  setHideShortcut: (shortcut: string) => Promise<{ success: boolean; error?: string }>;
+  openShortcutDialog: () => Promise<{ success: boolean; shortcut?: string | null }>;
 }
 
 declare global {

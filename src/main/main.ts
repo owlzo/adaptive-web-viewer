@@ -4,6 +4,8 @@ import path from 'path';
 import fs from 'fs';
 import { logger } from './core/Logger';
 import { ViewManager } from './core/ViewManager';
+import { ShortcutDialog } from './core/ShortcutDialog';
+import { store } from './core/Store';
 import { isValidTargetUrl } from './utils/validators';
 
 let mainWindow: BrowserWindow | null = null;
@@ -14,7 +16,48 @@ let tray: Tray | null = null;
 // 记录沉浸状态（主进程维护一份，用于托盘菜单勾选）
 let isImmersiveMode = false;
 
+// 记录当前注册的隐藏快捷键
+let currentHideShortcut: string | null = null;
+
 declare global { namespace Electron { interface App { isQuitting?: boolean; } } }
+
+// 🟢 注册/更新全局隐藏快捷键
+function registerHideShortcut() {
+  // 先注销旧的快捷键
+  if (currentHideShortcut) {
+    globalShortcut.unregister(currentHideShortcut);
+    logger.debug(`Unregistered old hide shortcut: ${currentHideShortcut}`);
+  }
+
+  // 从存储读取新快捷键
+  const shortcut = store.get('hideShortcut');
+
+  if (!shortcut) {
+    logger.warn('No hide shortcut configured, skipping registration');
+    currentHideShortcut = null;
+    return;
+  }
+
+  try {
+    const success = globalShortcut.register(shortcut, () => {
+      if (mainWindow && !mainWindow.isMinimized()) {
+        logger.debug(`Hide shortcut triggered: ${shortcut}`);
+        mainWindow.minimize();
+      }
+    });
+
+    if (success) {
+      currentHideShortcut = shortcut;
+      logger.info(`Hide shortcut registered: ${shortcut}`);
+    } else {
+      logger.error(`Failed to register hide shortcut: ${shortcut}`);
+      currentHideShortcut = null;
+    }
+  } catch (error) {
+    logger.error(`Error registering hide shortcut: ${shortcut}`, error);
+    currentHideShortcut = null;
+  }
+}
 
 function createWindow() {
   let preloadPath = path.join(__dirname, 'preload/index.js');
@@ -79,6 +122,9 @@ function createWindow() {
       return false;
     }
   });
+
+  // 🟢 注册全局隐藏快捷键
+  registerHideShortcut();
 }
 
 // 🟢 ESC 监听处理函数
@@ -201,6 +247,58 @@ ipcMain.on('toggle-force-single-page', () => {
 ipcMain.on('window-minimize', () => mainWindow?.minimize());
 ipcMain.on('window-close', () => mainWindow?.close()); // 触发 hide
 
+// 🟢 全局隐藏快捷键 IPC
+ipcMain.handle('get-hide-shortcut', () => {
+  return { success: true, shortcut: store.get('hideShortcut') };
+});
+
+ipcMain.handle('set-hide-shortcut', async (_, newShortcut: string) => {
+  try {
+    // 验证快捷键格式 (简单验证)
+    if (!newShortcut || typeof newShortcut !== 'string') {
+      return { success: false, error: 'Invalid shortcut format' };
+    }
+
+    // 存储新快捷键
+    store.set('hideShortcut', newShortcut);
+
+    // 重新注册快捷键
+    registerHideShortcut();
+
+    logger.info(`Hide shortcut updated to: ${newShortcut}`);
+    return { success: true };
+  } catch (error) {
+    logger.error('Failed to set hide shortcut', error);
+    return { success: false, error: 'Failed to set shortcut' };
+  }
+});
+
+// 🟢 打开快捷键设置对话框
+ipcMain.handle('open-shortcut-dialog', async () => {
+  const shortcut = await ShortcutDialog.open();
+  return { success: true, shortcut };
+});
+
+// 🟢 对话框内部 IPC 处理器
+ipcMain.handle('dialog-get-current-shortcut', () => {
+  return { success: true, shortcut: store.get('hideShortcut') };
+});
+
+ipcMain.handle('dialog-set-shortcut', async (_, shortcut: string) => {
+  try {
+    if (!shortcut || typeof shortcut !== 'string') {
+      return { success: false, error: 'Invalid shortcut' };
+    }
+    store.set('hideShortcut', shortcut);
+    registerHideShortcut();
+    logger.info(`Shortcut set to: ${shortcut}`);
+    return { success: true };
+  } catch (error) {
+    logger.error('Failed to set shortcut in dialog', error);
+    return { success: false, error: 'Failed to set shortcut' };
+  }
+});
+
 // --- App 生命周期 ---
 app.whenReady().then(() => {
   logger.info('App Starting...');
@@ -213,4 +311,10 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-app.on('before-quit', () => { if (tray) tray.destroy(); });
+app.on('before-quit', () => {
+  if (tray) tray.destroy();
+  // 🟢 清理全局快捷键
+  if (currentHideShortcut) {
+    globalShortcut.unregister(currentHideShortcut);
+  }
+});

@@ -29,7 +29,12 @@ const api = {
   // 🟢 沉浸模式
   onImmersiveModeChanged: (callback: (isImmersive: boolean) => void) => {
     ipcRenderer.on('immersive-mode-changed', (_event, isImmersive) => callback(isImmersive));
-  }
+  },
+
+  // 🟢 全局隐藏快捷键
+  getHideShortcut: () => ipcRenderer.invoke('get-hide-shortcut'),
+  setHideShortcut: (shortcut: string) => ipcRenderer.invoke('set-hide-shortcut', shortcut),
+  openShortcutDialog: () => ipcRenderer.invoke('open-shortcut-dialog')
 };
 
 if (process.contextIsolated) {
