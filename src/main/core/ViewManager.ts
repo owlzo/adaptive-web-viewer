@@ -15,6 +15,11 @@ export class ViewManager {
     private isImmersive: boolean = false;
     private isForceSinglePage: boolean = true;
 
+    // 🆕 用户手动缩放倍率（1.0 = 无额外缩放，由 Ctrl+滚轮 调节）
+    private userZoomFactor: number = 1.0;
+    // 🆕 上次注入 CSS 的 key，用于更新而非重复累积
+    private lastCssKey: string | null = null;
+
     constructor(window: BrowserWindow) {
         this.mainWindow = window;
         this.init();
@@ -57,6 +62,19 @@ export class ViewManager {
                 this.updateBounds();
             }, 60));
 
+            // 🆕 监听用户手动缩放（Ctrl+滚轮 / 触摸板捏合）
+            this.view.webContents.on('zoom-changed', (event, zoomDirection) => {
+                // 阻止 Chromium 默认缩放行为，由我们统一管理
+                event.preventDefault();
+
+                const step = zoomDirection === 'in' ? 1.1 : 1.0 / 1.1;
+                this.userZoomFactor = Math.max(0.5, Math.min(3.0, this.userZoomFactor * step));
+
+                logger.debug(`User manual zoom: ${zoomDirection}, userZoomFactor=${this.userZoomFactor.toFixed(2)}`);
+                // 统一入口：缩放 + CSS 布局一起更新，确保页面始终填满窗口
+                this.applyLayoutLock();
+            });
+
             logger.info('ViewManager initialized successfully');
         } catch (error) {
             logger.error('Failed to initialize ViewManager', error);
@@ -66,6 +84,9 @@ export class ViewManager {
 
     public loadURL(url: string) {
         if (!this.view) return;
+        // 🆕 新页面加载时重置用户手动缩放和CSS key
+        this.userZoomFactor = 1.0;
+        this.lastCssKey = null;
         this.view.webContents.loadURL(url)
             .then(async () => {
                 try { await this.view!.webContents.executeJavaScript(layoutFixerScript); } catch (e) {}
@@ -108,16 +129,21 @@ export class ViewManager {
         const { width: winW, height: winH } = this.view.getBounds();
         if (winW <= 0 || winH <= 0) return;
 
-        let scale = winW / BASE_DESIGN_WIDTH;
-        scale = scale * 0.999;
-        this.view.webContents.setZoomFactor(scale);
+        // 组合缩放：自适应基础 × 用户手动倍率
+        const baseScale = (winW / BASE_DESIGN_WIDTH) * 0.999;
+        const effectiveScale = Math.max(0.25, Math.min(5.0, baseScale * this.userZoomFactor));
 
-        const virtualHeight = winH / scale;
+        this.view.webContents.setZoomFactor(effectiveScale);
+
+        // 🆕 body宽度动态适配：无论缩放级别如何，页面始终填满窗口
+        //    bodyCSSWidth × effectiveScale = winW → bodyCSSWidth = winW / effectiveScale
+        const bodyWidth = Math.round(winW / effectiveScale);
+        const virtualHeight = Math.round(winH / effectiveScale);
         const css = `
             html, body {
-                width: ${BASE_DESIGN_WIDTH}px !important;
-                min-width: ${BASE_DESIGN_WIDTH}px !important;
-                max-width: ${BASE_DESIGN_WIDTH}px !important;
+                width: ${bodyWidth}px !important;
+                min-width: ${bodyWidth}px !important;
+                max-width: ${bodyWidth}px !important;
                 height: ${virtualHeight}px !important;
                 min-height: ${virtualHeight}px !important;
                 overflow-x: hidden !important;
@@ -135,7 +161,15 @@ export class ViewManager {
             }
             .main-container, #root, #app { width: 100% !important; max-width: none !important; }
         `;
-        try { await this.view.webContents.insertCSS(css); } catch (e) {}
+        // 先移除旧 CSS 再注入新 CSS，防止重复累积
+        try {
+            if (this.lastCssKey) {
+                await this.view.webContents.removeInsertedCSS(this.lastCssKey);
+            }
+            this.lastCssKey = await this.view.webContents.insertCSS(css);
+        } catch (e) {
+            logger.error('Failed to update CSS', e);
+        }
     }
 
     public getWebContents(): WebContents | undefined {

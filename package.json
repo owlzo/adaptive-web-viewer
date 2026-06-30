@@ -1,9 +1,9 @@
 {
   "name": "adaptive-web-viewer",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "main": "dist-electron/main.js",
-  "description": "Adaptive Web Viewer MVP",
-  "author": "Your Name",
+  "description": "Adaptive Web Viewer - 先行版 2.0.0",
+  "author": "Walden Coder",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build && electron-builder",

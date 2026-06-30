@@ -40,9 +40,15 @@ function registerHideShortcut() {
 
   try {
     const success = globalShortcut.register(shortcut, () => {
-      if (mainWindow && !mainWindow.isMinimized()) {
-        logger.debug(`Hide shortcut triggered: ${shortcut}`);
+      if (!mainWindow) return;
+      // 🆕 Toggle: 可见 → 隐藏; 隐藏/最小化 → 恢复
+      if (mainWindow.isVisible() && !mainWindow.isMinimized()) {
+        logger.debug(`Hide shortcut triggered (hide): ${shortcut}`);
         mainWindow.minimize();
+      } else {
+        logger.debug(`Hide shortcut triggered (show): ${shortcut}`);
+        mainWindow.show();
+        mainWindow.focus();
       }
     });
 
@@ -154,7 +160,7 @@ function createTray() {
       message: 'Adaptive Web Viewer',
       detail: [
         '作者：Walden Coder',
-        '版本：1.1.0',
+        '版本：2.0.0 先行版',
         '',
         '免责声明：',
         '本软件为免费开源项目，仅供学习交流使用。',
