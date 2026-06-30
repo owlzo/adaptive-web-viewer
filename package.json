@@ -40,7 +40,7 @@
       "package.json"
     ],
     "win": {
-      "icon": "resources/icon.ico",
+      "icon": "resources/icon.png",
       "target": [
         {
           "target": "nsis",

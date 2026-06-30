@@ -274,9 +274,9 @@ export const ShortcutDialog = {
       }
 
       // 图标路径
-      let iconPath = path.join(__dirname, '../../resources/icon.ico');
+      let iconPath = path.join(__dirname, '../../resources/icon.png');
       if (!fs.existsSync(iconPath)) {
-        iconPath = path.join(process.cwd(), 'resources/icon.ico');
+        iconPath = path.join(process.cwd(), 'resources/icon.png');
       }
 
       shortcutDialog = new BrowserWindow({

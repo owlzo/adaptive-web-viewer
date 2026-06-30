@@ -69,8 +69,8 @@ function createWindow() {
   let preloadPath = path.join(__dirname, 'preload/index.js');
   if (!fs.existsSync(preloadPath)) preloadPath = path.join(__dirname, 'index.js');
 
-  let iconPath = path.join(__dirname, '../../resources/icon.ico');
-  if (!fs.existsSync(iconPath)) iconPath = path.join(process.cwd(), 'resources/icon.ico');
+  let iconPath = path.join(__dirname, '../../resources/icon.png');
+  if (!fs.existsSync(iconPath)) iconPath = path.join(process.cwd(), 'resources/icon.png');
 
   mainWindow = new BrowserWindow({
     width: 1200, height: 800,
@@ -145,8 +145,8 @@ function createWindow() {
 //}
 
 function createTray() {
-  let iconPath = path.join(__dirname, '../../resources/icon.ico');
-  if (!fs.existsSync(iconPath)) iconPath = path.join(process.cwd(), 'resources/icon.ico');
+  let iconPath = path.join(__dirname, '../../resources/icon.png');
+  if (!fs.existsSync(iconPath)) iconPath = path.join(process.cwd(), 'resources/icon.png');
   const icon = nativeImage.createFromPath(iconPath);
 
   tray = new Tray(icon);
