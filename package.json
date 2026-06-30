@@ -32,10 +32,10 @@
     "appId": "com.adaptive.viewer",
     "productName": "AdaptiveWebViewer",
     "directories": {
-      "output": "dist"
+      "output": "release"
     },
     "files": [
-      "dist/**/*",
+      "dist/renderer/**/*",
       "dist-electron/**/*",
       "package.json"
     ],
