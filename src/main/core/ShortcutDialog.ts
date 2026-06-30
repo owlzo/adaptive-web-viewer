@@ -1,221 +1,327 @@
 // src/main/core/ShortcutDialog.ts
 import { BrowserWindow, ipcMain } from 'electron';
 import path from 'path';
+import fs from 'fs';
+import { logger } from './Logger';
 
 let shortcutDialog: BrowserWindow | null = null;
-let resolvePromise: ((result: string | null) => void) | null = null;
+let pendingResolve: ((result: string | null) => void) | null = null;
 
-const HTML_CONTENT = `
-<!DOCTYPE html>
-<html>
+// ── 现代 UI 内联 HTML ──────────────────────────────────────────
+const HTML = `<!DOCTYPE html>
+<html lang="zh-CN">
 <head>
-  <meta charset="UTF-8">
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      padding: 20px;
-      background: #f5f5f5;
-      user-select: none;
-    }
-    .container { text-align: center; }
-    h2 { color: #333; margin-bottom: 20px; font-size: 18px; }
-    .current {
-      background: #e7f5ff;
-      padding: 10px;
-      border-radius: 6px;
-      margin-bottom: 20px;
-      font-family: monospace;
-      color: #007bff;
-    }
-    input {
-      width: 100%;
-      padding: 12px;
-      border: 2px solid #ddd;
-      border-radius: 8px;
-      font-size: 14px;
-      font-family: monospace;
-      text-align: center;
-      margin-bottom: 10px;
-      cursor: default;
-    }
-    .hint { font-size: 12px; color: #888; margin-bottom: 20px; }
-    .buttons { display: flex; gap: 10px; justify-content: center; }
-    button {
-      padding: 10px 24px;
-      border: none;
-      border-radius: 6px;
-      font-size: 14px;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-    .btn-save { background: #007bff; color: white; }
-    .btn-save:hover { background: #0056b3; }
-    .btn-cancel { background: #e0e0e0; color: #333; }
-    .btn-cancel:hover { background: #d0d0d0; }
-    .btn-capture {
-      background: linear-gradient(135deg, #667eea, #764ba2);
-      color: white;
-      width: 100%;
-      margin-bottom: 10px;
-    }
-    .btn-capture.capturing {
-      background: linear-gradient(135deg, #f093fb, #f5576c);
-      animation: pulse 1s infinite;
-    }
-    @keyframes pulse {
-      0%, 100% { transform: scale(1); }
-      50% { transform: scale(1.02); }
-    }
-  </style>
+<meta charset="UTF-8">
+<style>
+  :root {
+    --primary: #4f6ef7;
+    --primary-hover: #3b5de7;
+    --danger: #f5576c;
+    --bg: #f0f2f5;
+    --card: #ffffff;
+    --text: #2c3e50;
+    --muted: #8e99a4;
+    --border: #e2e6ea;
+    --radius: 10px;
+    --shadow: 0 8px 30px rgba(0,0,0,.08);
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    background: var(--bg);
+    display: flex; align-items: center; justify-content: center;
+    height: 100vh;
+    user-select: none;
+    -webkit-app-region: no-drag;
+  }
+  .card {
+    width: 380px;
+    background: var(--card);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 28px 24px 20px;
+  }
+  .card h2 {
+    font-size: 17px; font-weight: 600; color: var(--text);
+    margin-bottom: 20px; text-align: center;
+  }
+  .badge {
+    display: flex; align-items: center; gap: 8px;
+    background: #eef1ff; border-radius: 8px;
+    padding: 10px 14px; margin-bottom: 18px;
+    font-size: 13px; color: var(--primary);
+  }
+  .badge .label { color: var(--muted); font-size: 12px; }
+  .badge code {
+    font-family: "SF Mono", "Fira Code", "Consolas", monospace;
+    font-weight: 600; font-size: 14px;
+  }
+  .field { margin-bottom: 14px; }
+  .field input {
+    width: 100%; padding: 12px 14px;
+    border: 2px solid var(--border); border-radius: 8px;
+    font-size: 15px; font-family: "SF Mono", "Fira Code", "Consolas", monospace;
+    text-align: center; color: var(--text);
+    background: #fafbfc; outline: none;
+    transition: border-color .2s;
+  }
+  .field input:focus { border-color: var(--primary); }
+  .field input.error { border-color: var(--danger); }
+  .field .err-msg {
+    display: none; align-items: center; gap: 5px;
+    margin-top: 6px; font-size: 12px; color: var(--danger);
+  }
+  .field .err-msg.show { display: flex; }
+  .btn {
+    display: block; width: 100%; padding: 11px 0;
+    border: none; border-radius: 8px; font-size: 14px;
+    font-weight: 600; cursor: pointer; transition: all .2s;
+    outline: none;
+  }
+  .btn:focus-visible { box-shadow: 0 0 0 3px rgba(79,110,247,.35); }
+  .btn-capture {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: #fff; margin-bottom: 10px;
+  }
+  .btn-capture:hover { opacity: .92; transform: translateY(-1px); }
+  .btn-capture:active { transform: translateY(0); }
+  .btn-capture.capturing {
+    background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%,100% { box-shadow: 0 0 0 0 rgba(245,87,108,.4); }
+    50%     { box-shadow: 0 0 0 10px rgba(245,87,108,0); }
+  }
+  .row { display: flex; gap: 10px; margin-top: 6px; }
+  .row .btn { flex: 1; }
+  .btn-save  { background: var(--primary); color: #fff; }
+  .btn-save:hover  { background: var(--primary-hover); }
+  .btn-cancel { background: #e9ecef; color: var(--text); }
+  .btn-cancel:hover { background: #dee2e6; }
+  .hint { text-align: center; font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+</style>
 </head>
 <body>
-  <div class="container">
-    <h2>⌨️ 设置全局隐藏快捷键</h2>
-    <div class="current">当前：<span id="currentShortcut">加载中...</span></div>
-    <input type="text" id="shortcutInput" placeholder="点击下面按钮开始捕获" readonly />
-    <button class="btn-capture" id="captureBtn">🎯 点击开始按键捕获</button>
-    <div class="hint">支持组合：Ctrl+H / Ctrl+Shift+H / Alt+Ctrl+H</div>
-    <div class="buttons">
-      <button class="btn-save" id="saveBtn">保存</button>
-      <button class="btn-cancel" id="cancelBtn">取消</button>
+<div class="card">
+  <h2>⌨️ 全局隐藏快捷键</h2>
+
+  <div class="badge">
+    <span class="label">当前</span>
+    <code id="currentLabel">加载中…</code>
+  </div>
+
+  <div class="field">
+    <input type="text" id="inputEl" placeholder="点击下方按钮捕获按键" readonly tabindex="-1" />
+    <div class="err-msg" id="errMsg">
+      <span>⚠️</span><span id="errText"></span>
     </div>
   </div>
-  <script>
-    const { ipcRenderer } = require('electron');
 
-    const input = document.getElementById('shortcutInput');
-    const captureBtn = document.getElementById('captureBtn');
-    const saveBtn = document.getElementById('saveBtn');
-    const cancelBtn = document.getElementById('cancelBtn');
-    const currentSpan = document.getElementById('currentShortcut');
+  <button class="btn btn-capture" id="captureBtn" tabindex="0">🎯 捕获按键</button>
 
-    let isCapturing = false;
-    let capturedShortcut = '';
+  <div class="row">
+    <button class="btn btn-cancel" id="cancelBtn" tabindex="0">取消</button>
+    <button class="btn btn-save"   id="saveBtn"   tabindex="0">保存</button>
+  </div>
 
-    // 获取当前快捷键
-    ipcRenderer.invoke('dialog-get-current-shortcut').then(result => {
-      if (result.success) {
-        const shortcut = result.shortcut || '未设置';
-        currentSpan.textContent = shortcut;
-        capturedShortcut = shortcut === '未设置' ? '' : shortcut;
+  <p class="hint">按组合键后自动识别 · Esc 关闭</p>
+</div>
+
+<script>
+(function () {
+  const api = window.dialogAPI;
+  const inputEl   = document.getElementById('inputEl');
+  const captureBtn = document.getElementById('captureBtn');
+  const saveBtn   = document.getElementById('saveBtn');
+  const cancelBtn = document.getElementById('cancelBtn');
+  const currentLabel = document.getElementById('currentLabel');
+  const errMsg    = document.getElementById('errMsg');
+  const errText   = document.getElementById('errText');
+
+  let captured = '';
+  let listening = false;
+
+  // ── 加载当前快捷键 ──
+  api.getCurrentShortcut().then(r => {
+    if (r.success) {
+      captured = r.shortcut || '';
+      currentLabel.textContent = captured || '未设置';
+      inputEl.value = captured || '';
+    }
+  }).catch(() => { currentLabel.textContent = '加载失败'; });
+
+  // ── 显示/清除错误 ──
+  function showErr(msg) {
+    errText.textContent = msg;
+    errMsg.classList.add('show');
+    inputEl.classList.add('error');
+  }
+  function clearErr() {
+    errMsg.classList.remove('show');
+    inputEl.classList.remove('error');
+  }
+
+  // ── 按键捕获 ──
+  function startCapture() {
+    if (listening) return;
+    listening = true;
+    captureBtn.textContent = '🔴 请按下组合键…';
+    captureBtn.classList.add('capturing');
+    inputEl.value = '';
+    clearErr();
+
+    document.addEventListener('keydown', onKey, { capture: true });
+  }
+
+  function stopCapture(shortcut) {
+    listening = false;
+    captureBtn.textContent = '🎯 捕获按键';
+    captureBtn.classList.remove('capturing');
+    document.removeEventListener('keydown', onKey, true);
+    if (shortcut) {
+      captured = shortcut;
+      inputEl.value = shortcut;
+    }
+  }
+
+  function onKey(e) {
+    e.preventDefault();
+    e.stopPropagation();
+
+    // ESC 交给全局关闭处理
+    if (e.key === 'Escape') return;
+
+    const modifiers = [];
+    if (e.ctrlKey || e.metaKey) modifiers.push('CommandOrControl');
+    if (e.shiftKey) modifiers.push('Shift');
+    if (e.altKey) modifiers.push('Alt');
+
+    const key = e.key;
+    // 忽略纯修饰键
+    if (['Control','Meta','Shift','Alt'].includes(key)) return;
+
+    const shortcut = [
+      ...modifiers,
+      key.length === 1 ? key.toUpperCase() : key
+    ].join('+');
+
+    stopCapture(shortcut);
+  }
+
+  captureBtn.addEventListener('click', startCapture);
+  // Space / Enter 也可触发捕获
+  captureBtn.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); startCapture(); }
+  });
+
+  // ── 保存 ──
+  function doSave() {
+    const val = captured.trim();
+    if (!val) { showErr('请先捕获一个快捷键组合'); return; }
+    api.setShortcut(val).then(r => {
+      if (r.success) {
+        api.close(val);
+      } else {
+        showErr(r.error || '保存失败');
       }
-    }).catch(err => {
-      console.error('Error:', err);
-      currentSpan.textContent = '加载失败';
-    });
+    }).catch(err => showErr(err.message || '未知错误'));
+  }
+  saveBtn.addEventListener('click', doSave);
+  saveBtn.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); doSave(); }
+  });
 
-    // 按键捕获
-    captureBtn.addEventListener('click', () => {
-      if (isCapturing) return;
-      isCapturing = true;
-      captureBtn.classList.add('capturing');
-      captureBtn.textContent = '🔴 请按下快捷键组合...';
-      input.value = '请按键...';
+  // ── 取消 ──
+  function doCancel() { api.close(null); }
+  cancelBtn.addEventListener('click', doCancel);
+  cancelBtn.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); doCancel(); }
+  });
 
-      const handleKeyDown = (e) => {
-        e.preventDefault();
-        e.stopPropagation();
+  // ── ESC 关闭 ──
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); doCancel(); }
+  }, { capture: true });
 
-        const modifiers = [];
-        if (e.ctrlKey || e.metaKey) modifiers.push('CommandOrControl');
-        if (e.shiftKey) modifiers.push('Shift');
-        if (e.altKey) modifiers.push('Alt');
-
-        const key = e.key;
-        if (!['Control', 'Meta', 'Shift', 'Alt'].includes(key)) {
-          const shortcut = [...modifiers, key.length === 1 ? key.toUpperCase() : key].join('+');
-          capturedShortcut = shortcut;
-          input.value = shortcut;
-          isCapturing = false;
-          captureBtn.classList.remove('capturing');
-          captureBtn.textContent = '🎯 点击开始按键捕获';
-          document.removeEventListener('keydown', handleKeyDown, true);
-        }
-      };
-
-      document.addEventListener('keydown', handleKeyDown, { capture: true });
-    });
-
-    // 保存
-    saveBtn.addEventListener('click', () => {
-      const shortcut = capturedShortcut.trim();
-      if (!shortcut) {
-        alert('请先设置快捷键');
-        return;
-      }
-      ipcRenderer.invoke('dialog-set-shortcut', shortcut).then(result => {
-        if (result.success) {
-          ipcRenderer.send('dialog-close', shortcut);
-        } else {
-          alert('设置失败：' + (result.error || '未知错误'));
-        }
-      }).catch(err => {
-        alert('设置失败：' + err.message);
-      });
-    });
-
-    // 取消
-    cancelBtn.addEventListener('click', () => {
-      ipcRenderer.send('dialog-close', null);
-    });
-
-    // ESC 关闭
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        ipcRenderer.send('dialog-close', null);
-      }
-    }, { capture: true });
-  </script>
+  // ── 自动聚焦捕获按钮 ──
+  captureBtn.focus();
+})();
+</script>
 </body>
-</html>
-`;
+</html>`;
 
+// ── 模块导出 ──────────────────────────────────────────────────
 export const ShortcutDialog = {
   open(): Promise<string | null> {
     return new Promise((resolve) => {
-      resolvePromise = resolve;
+      // 防止旧 Promise 悬挂：更新 resolve 并清理旧的 once 监听
+      pendingResolve = resolve;
+      ipcMain.removeAllListeners('dialog-close');
 
-      if (shortcutDialog) {
+      // 对话框已存在 → 聚焦复用
+      if (shortcutDialog && !shortcutDialog.isDestroyed()) {
         shortcutDialog.focus();
         shortcutDialog.show();
+        _bindClose();
         return;
       }
 
+      // 解析 preload 路径（与主窗口共用同一个 preload 脚本）
+      let preloadPath = path.join(__dirname, 'preload/index.js');
+      if (!fs.existsSync(preloadPath)) {
+        preloadPath = path.join(__dirname, 'index.js');
+      }
+
+      // 图标路径
+      let iconPath = path.join(__dirname, '../../resources/icon.ico');
+      if (!fs.existsSync(iconPath)) {
+        iconPath = path.join(process.cwd(), 'resources/icon.ico');
+      }
+
       shortcutDialog = new BrowserWindow({
-        width: 450,
-        height: 320,
+        width: 420,
+        height: 420,
         resizable: false,
         fullscreenable: false,
         minimizable: false,
         maximizable: false,
         modal: true,
-        parent: BrowserWindow.getFocusedWindow() || undefined,
+        parent: BrowserWindow.getFocusedWindow() ?? undefined,
         alwaysOnTop: true,
         frame: true,
-        title: '设置快捷键',
+        title: '快捷键设置 — Adaptive Web Viewer',
+        icon: fs.existsSync(iconPath) ? iconPath : undefined,
         webPreferences: {
-          nodeIntegration: true,
-          contextIsolation: false,
+          preload: preloadPath,
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: false,
         },
       });
 
-      // 加载 HTML 内容
-      shortcutDialog.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(HTML_CONTENT));
+      shortcutDialog.removeMenu();
+      shortcutDialog.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(HTML));
 
-      // 监听关闭消息
-      ipcMain.once('dialog-close', (_, shortcut: string | null) => {
-        resolve(shortcut);
-        setTimeout(() => {
-          shortcutDialog?.close();
-        }, 100);
-      });
+      _bindClose();
 
-      // 清理
       shortcutDialog.on('closed', () => {
         shortcutDialog = null;
-        resolvePromise = null;
+        pendingResolve = null;
       });
     });
   }
 };
+
+/** 绑定 dialog-close IPC，解决重复打开时旧 Promise 悬挂问题 */
+function _bindClose() {
+  ipcMain.once('dialog-close', (_event, result: string | null) => {
+    const resolve = pendingResolve;
+    // 先清理再 resolve，防止 closed 事件二次触发
+    pendingResolve = null;
+    if (shortcutDialog && !shortcutDialog.isDestroyed()) {
+      shortcutDialog.close();
+    }
+    resolve?.(result);
+  });
+}

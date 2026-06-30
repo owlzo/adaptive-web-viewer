@@ -40,6 +40,12 @@ const api = {
 if (process.contextIsolated) {
   try {
     contextBridge.exposeInMainWorld('electron', api);
+    // 🆕 快捷键对话框专用 API（主窗口不使用，但共存无害）
+    contextBridge.exposeInMainWorld('dialogAPI', {
+      getCurrentShortcut: () => ipcRenderer.invoke('dialog-get-current-shortcut'),
+      setShortcut: (shortcut: string) => ipcRenderer.invoke('dialog-set-shortcut', shortcut),
+      close: (shortcut: string | null) => ipcRenderer.send('dialog-close', shortcut),
+    });
   } catch (error) {
     console.error(error);
   }
