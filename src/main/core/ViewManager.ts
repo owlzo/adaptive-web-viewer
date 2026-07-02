@@ -99,6 +99,13 @@ export class ViewManager {
                 this.updateBounds();
             }, 60));
 
+            // 🆕 全局页面加载完成监听：注入脚本 + 应用布局（不受 loadURL 竞态影响）
+            this.view.webContents.on('did-finish-load', () => {
+                try { this.view!.webContents.executeJavaScript(layoutFixerScript); } catch (e) {}
+                try { this.view!.webContents.executeJavaScript(immersiveDragScript); } catch (e) {}
+                this.applyLayoutLock();
+            });
+
             // 🆕 监听用户手动缩放（Ctrl+滚轮 / 触摸板捏合）
             this.view.webContents.on('zoom-changed', (event, zoomDirection) => {
                 // 阻止 Chromium 默认缩放行为，由我们统一管理
@@ -125,12 +132,11 @@ export class ViewManager {
         this.userZoomFactor = 1.0;
         this.lastCssKey = null;
         this.view.webContents.loadURL(url)
-            .then(async () => {
-                try { await this.view!.webContents.executeJavaScript(layoutFixerScript); } catch (e) {}
-                try { await this.view!.webContents.executeJavaScript(immersiveDragScript); } catch (e) {}
-                this.applyLayoutLock();
-            })
-            .catch(err => logger.error(`Failed to load URL: ${url}`, err));
+            .catch(err => {
+                // ERR_ABORTED: 快速导航时前一个页面被中断，正常现象，静默忽略
+                if (err && (err as any).code === 'ERR_ABORTED') return;
+                logger.error(`Failed to load URL: ${url}`, err);
+            });
     }
 
     /** 🆕 加载主页（内联 HTML，不走 React 渲染进程） */
@@ -139,10 +145,6 @@ export class ViewManager {
         this.userZoomFactor = 1.46; // 🆕 主页默认缩放倍率
         this.lastCssKey = null;
         this.view.webContents.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(homePageHTML))
-            .then(() => {
-                try { this.view!.webContents.executeJavaScript(immersiveDragScript); } catch (e) {}
-                this.applyLayoutLock();
-            })
             .catch(() => {});
     }
 
