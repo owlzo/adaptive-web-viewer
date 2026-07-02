@@ -49,6 +49,8 @@ export class ViewManager {
     private userZoomFactor: number = 1.0;
     // 🆕 上次注入 CSS 的 key，用于更新而非重复累积
     private lastCssKey: string | null = null;
+    // 🆕 防止 applyLayoutLock 并发调用导致 CSS 丢失
+    private isUpdatingCSS: boolean = false;
 
     constructor(window: BrowserWindow) {
         this.mainWindow = window;
@@ -175,6 +177,11 @@ export class ViewManager {
 
     private async applyLayoutLock() {
         if (!this.view) return;
+        // 🔒 防止并发调用导致 CSS 丢失
+        if (this.isUpdatingCSS) return;
+        this.isUpdatingCSS = true;
+
+        try {
         const { width: winW, height: winH } = this.view.getBounds();
         if (winW <= 0 || winH <= 0) return;
 
@@ -184,7 +191,7 @@ export class ViewManager {
 
         this.view.webContents.setZoomFactor(effectiveScale);
 
-        // 🆕 body宽度动态适配：无论缩放级别如何，页面始终填满窗口
+        // body宽度动态适配：无论缩放级别如何，页面始终填满窗口
         //    bodyCSSWidth × effectiveScale = winW → bodyCSSWidth = winW / effectiveScale
         const bodyWidth = Math.round(winW / effectiveScale);
         const virtualHeight = Math.round(winH / effectiveScale);
@@ -218,6 +225,9 @@ export class ViewManager {
             this.lastCssKey = await this.view.webContents.insertCSS(css);
         } catch (e) {
             logger.error('Failed to update CSS', e);
+        }
+        } finally {
+            this.isUpdatingCSS = false;
         }
     }
 
