@@ -30,6 +30,11 @@ interface IElectronAPI {
   getHideShortcut: () => Promise<{ success: boolean; shortcut?: string; error?: string }>;
   setHideShortcut: (shortcut: string) => Promise<{ success: boolean; error?: string }>;
   openShortcutDialog: () => Promise<{ success: boolean; shortcut?: string | null }>;
+
+  // 🆕 9. 主页 + 收藏
+  navigateHome: () => Promise<{ success: boolean }>;
+  getCurrentUrl: () => Promise<{ success: boolean; url: string }>;
+  openBookmarkDialog: () => Promise<{ success: boolean; result?: { url: string; alias: string } | null }>;
 }
 
 declare global {

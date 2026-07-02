@@ -3,6 +3,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 const api = {
   navigateTo: (url: string) => ipcRenderer.invoke('navigate-to', url),
+  navigateHome: () => ipcRenderer.invoke('navigate-home'), // 🆕
+  getCurrentUrl: () => ipcRenderer.invoke('get-current-url'), // 🆕
 
   // 修改：同时传递展开状态和沉浸状态，以便计算高度
   setViewMode: (status: { isExpanded: boolean; isImmersive: boolean }) =>
@@ -43,8 +45,23 @@ if (process.contextIsolated) {
     // 🆕 快捷键对话框专用 API（主窗口不使用，但共存无害）
     contextBridge.exposeInMainWorld('dialogAPI', {
       getCurrentShortcut: () => ipcRenderer.invoke('dialog-get-current-shortcut'),
-      setShortcut: (shortcut: string) => ipcRenderer.invoke('dialog-set-shortcut', shortcut),
-      close: (shortcut: string | null) => ipcRenderer.send('dialog-close', shortcut),
+      setShortcut: (hide: string, immersive: string) => ipcRenderer.invoke('dialog-set-shortcut', hide, immersive),
+      close: (result: { hide: string; immersive: string } | null) => ipcRenderer.send('dialog-close', result),
+    });
+    // 🆕 主页 BrowserView 专用 API
+    contextBridge.exposeInMainWorld('homeAPI', {
+      navigate: (url: string) => ipcRenderer.invoke('navigate-to', url),
+      getBookmarks: () => ipcRenderer.invoke('bookmark-get-all'),
+      removeBookmark: (index: number) => ipcRenderer.invoke('bookmark-remove', index),
+      openBookmarkDialog: () => ipcRenderer.invoke('open-bookmark-dialog'),
+      editBookmark: (index: number) => ipcRenderer.invoke('open-bookmark-edit', index), // 🆕
+    });
+    // 🆕 收藏添加对话框专用 API
+    contextBridge.exposeInMainWorld('bookmarkAPI', {
+      save: (url: string, alias: string) => ipcRenderer.invoke('bookmark-save', url, alias),
+      update: (index: number, url: string, alias: string) => ipcRenderer.invoke('bookmark-update', index, url, alias), // 🆕
+      close: (result: { url: string; alias: string; index?: number } | null) => ipcRenderer.send('bookmark-close', result),
+      getCurrentUrl: () => ipcRenderer.invoke('get-current-url'),
     });
   } catch (error) {
     console.error(error);

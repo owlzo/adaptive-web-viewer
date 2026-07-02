@@ -5,6 +5,7 @@ import fs from 'fs';
 import { logger } from './core/Logger';
 import { ViewManager } from './core/ViewManager';
 import { ShortcutDialog } from './core/ShortcutDialog';
+import { BookmarkDialog } from './core/BookmarkDialog';
 import { store } from './core/Store';
 import { isValidTargetUrl } from './utils/validators';
 
@@ -18,6 +19,8 @@ let isImmersiveMode = false;
 
 // 记录当前注册的隐藏快捷键
 let currentHideShortcut: string | null = null;
+// 🆕 当前注册的沉浸模式快捷键
+let currentImmersiveShortcut: string | null = null;
 
 declare global { namespace Electron { interface App { isQuitting?: boolean; } } }
 
@@ -65,6 +68,43 @@ function registerHideShortcut() {
   }
 }
 
+// 🆕 注册/更新沉浸模式切换快捷键
+function registerImmersiveShortcut() {
+  if (currentImmersiveShortcut) {
+    globalShortcut.unregister(currentImmersiveShortcut);
+    logger.debug(`Unregistered old immersive shortcut: ${currentImmersiveShortcut}`);
+  }
+
+  const shortcut = store.get('immersiveShortcut');
+  if (!shortcut) {
+    logger.warn('No immersive shortcut configured');
+    currentImmersiveShortcut = null;
+    return;
+  }
+
+  try {
+    const success = globalShortcut.register(shortcut, () => {
+      if (!mainWindow) return;
+      // Toggle 沉浸模式
+      isImmersiveMode = !isImmersiveMode;
+      logger.debug(`Immersive shortcut: toggle to ${isImmersiveMode}`);
+      mainWindow.webContents.send('immersive-mode-changed', isImmersiveMode);
+      viewManager?.setViewStatus({ isExpanded: false, isImmersive: isImmersiveMode });
+    });
+
+    if (success) {
+      currentImmersiveShortcut = shortcut;
+      logger.info(`Immersive shortcut registered: ${shortcut}`);
+    } else {
+      logger.error(`Failed to register immersive shortcut: ${shortcut}`);
+      currentImmersiveShortcut = null;
+    }
+  } catch (error) {
+    logger.error(`Error registering immersive shortcut: ${shortcut}`, error);
+    currentImmersiveShortcut = null;
+  }
+}
+
 function createWindow() {
   let preloadPath = path.join(__dirname, 'preload/index.js');
   if (!fs.existsSync(preloadPath)) preloadPath = path.join(__dirname, 'index.js');
@@ -89,8 +129,9 @@ function createWindow() {
   mainWindow.removeMenu();
 
   viewManager = new ViewManager(mainWindow);
-  viewManager.updateBounds(); // 初始布局
+  viewManager.updateBounds();
   viewManager.setForceSinglePage(isForceSinglePage);
+  viewManager.loadHomePage(); // 🆕 启动加载主页
 
   // 🟢 注册 ESC 最小化监听 (对主窗口)
   //setupEscHandler(mainWindow.webContents);
@@ -131,6 +172,8 @@ function createWindow() {
 
   // 🟢 注册全局隐藏快捷键
   registerHideShortcut();
+  // 🆕 注册沉浸模式快捷键
+  registerImmersiveShortcut();
 }
 
 // 🟢 ESC 监听处理函数
@@ -160,7 +203,7 @@ function createTray() {
       message: 'Adaptive Web Viewer',
       detail: [
         '作者：Walden Coder',
-        '版本：2.0.0 先行版',
+        '版本：2.1.0',
         '',
         '免责声明：',
         '本软件为免费开源项目，仅供学习交流使用。',
@@ -281,27 +324,109 @@ ipcMain.handle('set-hide-shortcut', async (_, newShortcut: string) => {
 
 // 🟢 打开快捷键设置对话框
 ipcMain.handle('open-shortcut-dialog', async () => {
-  const shortcut = await ShortcutDialog.open();
-  return { success: true, shortcut };
+  const result = await ShortcutDialog.open();
+  if (result) {
+    store.set('hideShortcut', result.hide);
+    store.set('immersiveShortcut', result.immersive);
+    registerHideShortcut();
+    registerImmersiveShortcut();
+  }
+  return { success: true, shortcut: result?.hide, immersiveShortcut: result?.immersive };
+});
+
+// 🆕 收藏夹
+ipcMain.handle('bookmark-get-all', () => {
+  return { success: true, bookmarks: store.get('bookmarks') };
+});
+
+ipcMain.handle('bookmark-remove', async (_, index: number) => {
+  try {
+    const list = [...store.get('bookmarks')];
+    if (index < 0 || index >= list.length) return { success: false, error: 'Invalid index' };
+    list.splice(index, 1);
+    store.set('bookmarks', list);
+    return { success: true };
+  } catch (e) { return { success: false, error: '删除失败' }; }
+});
+
+ipcMain.handle('open-bookmark-dialog', async () => {
+  const currentUrl = viewManager?.getCurrentURL() ?? '';
+  const result = await BookmarkDialog.open(currentUrl);
+  if (result) {
+    const list = [...store.get('bookmarks')];
+    if (!list.some(b => b.url === result.url)) {
+      list.push({ url: result.url, alias: result.alias });
+      store.set('bookmarks', list);
+    }
+  }
+  return { success: true, result };
+});
+
+ipcMain.handle('bookmark-save', async (_, url: string, alias: string) => {
+  if (!url || !alias) return { success: false, error: 'Invalid params' };
+  return { success: true };
+});
+
+// 🆕 编辑收藏
+ipcMain.handle('bookmark-update', async (_, index: number, url: string, alias: string) => {
+  try {
+    const list = [...store.get('bookmarks')];
+    if (index < 0 || index >= list.length) return { success: false, error: 'Invalid index' };
+    list[index] = { url, alias };
+    store.set('bookmarks', list);
+    return { success: true };
+  } catch (e) { return { success: false, error: '更新失败' }; }
+});
+
+ipcMain.handle('open-bookmark-edit', async (_, index: number) => {
+  const list = store.get('bookmarks');
+  if (index < 0 || index >= list.length) return { success: false };
+  const item = list[index];
+  const result = await BookmarkDialog.open(undefined, { index, url: item.url, alias: item.alias });
+  if (result) {
+    const updated = [...store.get('bookmarks')];
+    if (result.index != null && result.index >= 0) {
+      updated[result.index] = { url: result.url, alias: result.alias };
+      store.set('bookmarks', updated);
+    }
+  }
+  return { success: true, result };
+});
+
+// 🆕 回到主页
+ipcMain.handle('navigate-home', async () => {
+  viewManager?.loadHomePage();
+  return { success: true };
+});
+
+// 🆕 获取当前 URL
+ipcMain.handle('get-current-url', () => {
+  return { success: true, url: viewManager?.getCurrentURL() ?? '' };
 });
 
 // 🟢 对话框内部 IPC 处理器
 ipcMain.handle('dialog-get-current-shortcut', () => {
-  return { success: true, shortcut: store.get('hideShortcut') };
+  return {
+    success: true,
+    hideShortcut: store.get('hideShortcut'),
+    immersiveShortcut: store.get('immersiveShortcut'),
+  };
 });
 
-ipcMain.handle('dialog-set-shortcut', async (_, shortcut: string) => {
+ipcMain.handle('dialog-set-shortcut', async (_, hideShortcut: string, immersiveShortcut: string) => {
   try {
-    if (!shortcut || typeof shortcut !== 'string') {
+    if (!hideShortcut || !immersiveShortcut) {
       return { success: false, error: 'Invalid shortcut' };
     }
-    store.set('hideShortcut', shortcut);
+    store.set('hideShortcut', hideShortcut);
+    store.set('immersiveShortcut', immersiveShortcut);
     registerHideShortcut();
-    logger.info(`Shortcut set to: ${shortcut}`);
+    registerImmersiveShortcut();
+    logger.info(`Shortcuts updated: hide=${hideShortcut}, immersive=${immersiveShortcut}`);
     return { success: true };
   } catch (error) {
-    logger.error('Failed to set shortcut in dialog', error);
-    return { success: false, error: 'Failed to set shortcut' };
+    logger.error('Failed to set shortcuts', error);
+    return { success: false, error: 'Failed to set shortcuts' };
   }
 });
 
@@ -322,5 +447,8 @@ app.on('before-quit', () => {
   // 🟢 清理全局快捷键
   if (currentHideShortcut) {
     globalShortcut.unregister(currentHideShortcut);
+  }
+  if (currentImmersiveShortcut) {
+    globalShortcut.unregister(currentImmersiveShortcut);
   }
 });

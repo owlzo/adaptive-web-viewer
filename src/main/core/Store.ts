@@ -2,12 +2,21 @@
 import Store from 'electron-store';
 import { logger } from './Logger';
 
+interface Bookmark {
+  url: string;
+  alias: string;
+}
+
 interface StoreSchema {
-  hideShortcut: string; // 全局隐藏快捷键，例如 'CommandOrControl+H'
+  hideShortcut: string;
+  immersiveShortcut: string; // 🆕 沉浸模式切换快捷键
+  bookmarks: Bookmark[];
 }
 
 const DEFAULTS: StoreSchema = {
-  hideShortcut: 'CommandOrControl+H' // 默认 Ctrl+H / Cmd+H
+  hideShortcut: 'CommandOrControl+H',
+  immersiveShortcut: 'CommandOrControl+I', // 🆕
+  bookmarks: []
 };
 
 class StoreWrapper {

@@ -1,8 +1,11 @@
 // src/main/core/ViewManager.ts
 import { BrowserView, BrowserWindow, shell, WebContents } from 'electron';
+import path from 'path';
+import fs from 'fs';
 import { logger } from './Logger';
 import { debounce } from '../utils/validators';
 import { layoutFixerScript } from '../scripts/layoutFixer';
+import { homePageHTML } from '../scripts/homePage';
 
 const BASE_DESIGN_WIDTH = 1920;
 
@@ -31,8 +34,13 @@ export class ViewManager {
 
     private init() {
         try {
+            // 解析 preload 路径（与主窗口共用同一个 preload）
+            let preloadPath = path.join(__dirname, 'preload/index.js');
+            if (!fs.existsSync(preloadPath)) preloadPath = path.join(__dirname, 'index.js');
+
             this.view = new BrowserView({
                 webPreferences: {
+                    preload: preloadPath,
                     nodeIntegration: false,
                     contextIsolation: true,
                     sandbox: true,
@@ -93,6 +101,16 @@ export class ViewManager {
                 this.applyLayoutLock();
             })
             .catch(err => logger.error(`Failed to load URL: ${url}`, err));
+    }
+
+    /** 🆕 加载主页（内联 HTML，不走 React 渲染进程） */
+    public loadHomePage() {
+        if (!this.view) return;
+        this.userZoomFactor = 1.46; // 🆕 主页默认缩放倍率
+        this.lastCssKey = null;
+        this.view.webContents.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(homePageHTML))
+            .then(() => { this.applyLayoutLock(); })
+            .catch(() => {});
     }
 
     // 🟢 供外部调用：更新状态并重新布局
@@ -174,5 +192,10 @@ export class ViewManager {
 
     public getWebContents(): WebContents | undefined {
         return this.view?.webContents;
+    }
+
+    /** 🆕 返回当前加载的 URL */
+    public getCurrentURL(): string {
+        return this.view?.webContents.getURL() ?? '';
     }
 }

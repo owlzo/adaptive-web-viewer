@@ -1,8 +1,8 @@
 {
   "name": "adaptive-web-viewer",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "main": "dist-electron/main.js",
-  "description": "Adaptive Web Viewer - 先行版 2.0.0",
+  "description": "Adaptive Web Viewer - v2.1.0",
   "author": "Walden Coder",
   "scripts": {
     "dev": "vite",
