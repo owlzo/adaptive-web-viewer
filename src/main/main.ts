@@ -325,12 +325,7 @@ ipcMain.handle('set-hide-shortcut', async (_, newShortcut: string) => {
 // 🟢 打开快捷键设置对话框
 ipcMain.handle('open-shortcut-dialog', async () => {
   const result = await ShortcutDialog.open();
-  if (result) {
-    store.set('hideShortcut', result.hide);
-    store.set('immersiveShortcut', result.immersive);
-    registerHideShortcut();
-    registerImmersiveShortcut();
-  }
+  // 对话框内部已通过 dialog-set-shortcut 完成保存和注册，此处仅透传结果
   return { success: true, shortcut: result?.hide, immersiveShortcut: result?.immersive };
 });
 
@@ -418,6 +413,11 @@ ipcMain.on('immersive-drag-move', (_, sx: number, sy: number) => {
 
 ipcMain.on('immersive-drag-end', () => {
   // nothing to clean up
+});
+
+// 🆕 获取当前 URL
+ipcMain.handle('get-current-url', () => {
+  return { success: true, url: viewManager?.getCurrentURL() ?? '' };
 });
 
 // 🟢 对话框内部 IPC 处理器

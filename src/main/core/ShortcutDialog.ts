@@ -131,21 +131,21 @@ const HTML = `<!DOCTYPE html>
 
   function stopCapture(shortcut) {
     if (!activeTarget) return;
-    var codeEl = activeTarget === 'hide' ? codeHide : codeImm;
-    var btnEl  = activeTarget === 'hide' ? capHide : capImm;
+    var target = activeTarget; // 🆕 先保存，再置空
+    var codeEl = target === 'hide' ? codeHide : codeImm;
+    var btnEl  = target === 'hide' ? capHide : capImm;
     document.removeEventListener('keydown', onKey, true);
     activeTarget = null;
     codeEl.classList.remove('capturing');
     btnEl.classList.remove('capturing');
     btnEl.textContent = '🎯 捕获';
     if (shortcut) {
-      if (activeTarget === 'hide') hideShortcut = shortcut;
+      if (target === 'hide') hideShortcut = shortcut;
       else immShortcut = shortcut;
       codeEl.textContent = shortcut;
     } else {
-      codeEl.textContent = (activeTarget === 'hide' ? hideShortcut : immShortcut) || '未设置';
+      codeEl.textContent = (target === 'hide' ? hideShortcut : immShortcut) || '未设置';
     }
-    activeTarget = null;
   }
 
   function onKey(e) {

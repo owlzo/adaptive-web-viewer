@@ -19,7 +19,13 @@ const App: React.FC = () => {
   useEffect(() => {
     const api = window.electron;
     if (!api) return;
-    api.onToggleSearchBar(() => setIsExpanded(p => !p));
+    api.onToggleSearchBar(() => {
+      setIsExpanded(p => {
+        const next = !p;
+        window.electron?.setViewMode?.({ isExpanded: next, isImmersive: isImmersive });
+        return next;
+      });
+    });
     api.onAlwaysOnTopChanged(s => setIsPinned(s));
     api.onForceSinglePageChanged?.(s => setIsForcePage(s));
     api.onImmersiveModeChanged?.(s => { setIsImmersive(s); if (s) setIsExpanded(false); });
@@ -62,7 +68,9 @@ const App: React.FC = () => {
             <button onClick={async () => {
               const r = await window.electron.getCurrentUrl();
               if (r?.url) setCurrentUrl(r.url);
-              setIsExpanded(true);
+              // 先通知主进程移走 BrowserView，延迟一帧再展开 UI
+              window.electron.setViewMode?.({ isExpanded: true, isImmersive: false });
+              requestAnimationFrame(() => setIsExpanded(true));
             }} className="control-btn icon-only" title="展开搜索">🔍</button>
             <button onClick={handleHome}     className="control-btn icon-only" title="主页">🏠</button>
             <button onClick={handleShortcut} className="control-btn icon-only" title="快捷键">⌨</button>
@@ -92,7 +100,10 @@ const App: React.FC = () => {
           </div>
         ) : null}
         {isExpanded && (
-          <div className="collapse-trigger" onClick={() => setIsExpanded(false)} title="收起">▲</div>
+          <div className="collapse-trigger" onClick={() => {
+            window.electron.setViewMode?.({ isExpanded: false, isImmersive: isImmersive });
+            requestAnimationFrame(() => setIsExpanded(false));
+          }} title="收起">▲</div>
         )}
       </div>
     </div>
