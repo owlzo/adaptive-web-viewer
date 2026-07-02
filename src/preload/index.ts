@@ -54,7 +54,10 @@ if (process.contextIsolated) {
       getBookmarks: () => ipcRenderer.invoke('bookmark-get-all'),
       removeBookmark: (index: number) => ipcRenderer.invoke('bookmark-remove', index),
       openBookmarkDialog: () => ipcRenderer.invoke('open-bookmark-dialog'),
-      editBookmark: (index: number) => ipcRenderer.invoke('open-bookmark-edit', index), // 🆕
+      editBookmark: (index: number) => ipcRenderer.invoke('open-bookmark-edit', index),
+      dragStart: (sx: number, sy: number) => ipcRenderer.send('immersive-drag-start', sx, sy),
+      dragMove: (sx: number, sy: number) => ipcRenderer.send('immersive-drag-move', sx, sy),
+      dragEnd: () => ipcRenderer.send('immersive-drag-end'),
     });
     // 🆕 收藏添加对话框专用 API
     contextBridge.exposeInMainWorld('bookmarkAPI', {

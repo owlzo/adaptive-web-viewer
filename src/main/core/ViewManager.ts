@@ -9,6 +9,33 @@ import { homePageHTML } from '../scripts/homePage';
 
 const BASE_DESIGN_WIDTH = 1920;
 
+// 🆕 沉浸模式中键拖拽脚本
+const immersiveDragScript = `
+(function() {
+  var dragging = false;
+  var startX = 0, startY = 0;
+  document.addEventListener('mousedown', function(e) {
+    if (e.button !== 1) return; // 仅中键
+    e.preventDefault();
+    dragging = true;
+    startX = e.screenX;
+    startY = e.screenY;
+    window.homeAPI && window.homeAPI.dragStart && window.homeAPI.dragStart(startX, startY);
+  });
+  document.addEventListener('mousemove', function(e) {
+    if (!dragging) return;
+    window.homeAPI && window.homeAPI.dragMove && window.homeAPI.dragMove(e.screenX, e.screenY);
+  });
+  document.addEventListener('mouseup', function(e) {
+    if (!dragging) return;
+    dragging = false;
+    window.homeAPI && window.homeAPI.dragEnd && window.homeAPI.dragEnd();
+  });
+  // 防止中键点击默认行为（如自动滚动）
+  document.addEventListener('auxclick', function(e) { if (e.button === 1) e.preventDefault(); });
+})();
+`;
+
 export class ViewManager {
     private mainWindow: BrowserWindow;
     private view: BrowserView | null = null;
@@ -98,6 +125,7 @@ export class ViewManager {
         this.view.webContents.loadURL(url)
             .then(async () => {
                 try { await this.view!.webContents.executeJavaScript(layoutFixerScript); } catch (e) {}
+                try { await this.view!.webContents.executeJavaScript(immersiveDragScript); } catch (e) {}
                 this.applyLayoutLock();
             })
             .catch(err => logger.error(`Failed to load URL: ${url}`, err));
@@ -109,7 +137,10 @@ export class ViewManager {
         this.userZoomFactor = 1.46; // 🆕 主页默认缩放倍率
         this.lastCssKey = null;
         this.view.webContents.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(homePageHTML))
-            .then(() => { this.applyLayoutLock(); })
+            .then(() => {
+                try { this.view!.webContents.executeJavaScript(immersiveDragScript); } catch (e) {}
+                this.applyLayoutLock();
+            })
             .catch(() => {});
     }
 

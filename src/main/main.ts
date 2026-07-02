@@ -399,9 +399,25 @@ ipcMain.handle('navigate-home', async () => {
   return { success: true };
 });
 
-// 🆕 获取当前 URL
-ipcMain.handle('get-current-url', () => {
-  return { success: true, url: viewManager?.getCurrentURL() ?? '' };
+// 🆕 沉浸模式中键拖拽
+let dragStartX = 0, dragStartY = 0, dragWinX = 0, dragWinY = 0;
+
+ipcMain.on('immersive-drag-start', (_, sx: number, sy: number) => {
+  if (!mainWindow) return;
+  const [wx, wy] = mainWindow.getPosition();
+  dragStartX = sx; dragStartY = sy;
+  dragWinX = wx; dragWinY = wy;
+});
+
+ipcMain.on('immersive-drag-move', (_, sx: number, sy: number) => {
+  if (!mainWindow) return;
+  const dx = sx - dragStartX;
+  const dy = sy - dragStartY;
+  mainWindow.setPosition(dragWinX + dx, dragWinY + dy);
+});
+
+ipcMain.on('immersive-drag-end', () => {
+  // nothing to clean up
 });
 
 // 🟢 对话框内部 IPC 处理器
