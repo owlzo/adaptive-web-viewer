@@ -35,6 +35,37 @@ const immersiveDragScript = `
   document.addEventListener('auxclick', function(e) { if (e.button === 1) e.preventDefault(); });
 })();
 `;
+// 🆕 右键横滑后退脚本（阈值 = window.innerWidth * 5%）
+const rightSwipeScript = `
+(function() {
+  var swiping = false, startX = 0, startY = 0, moved = false;
+  var threshold = Math.round(window.innerWidth * 0.05);
+  document.addEventListener('mousedown', function(e) {
+    if (e.button !== 2) return;
+    swiping = true; moved = false;
+    startX = e.clientX; startY = e.clientY;
+  });
+  document.addEventListener('mousemove', function(e) {
+    if (!swiping) return;
+    if (Math.abs(e.clientX - startX) > 3 || Math.abs(e.clientY - startY) > 3) moved = true;
+  });
+  document.addEventListener('mouseup', function(e) {
+    if (!swiping) return;
+    swiping = false;
+    if (!moved) return; // 纯点击，让右键菜单正常弹出
+    var dx = e.clientX - startX;
+    if (dx < -threshold && window.homeAPI && window.homeAPI.goBack) {
+      e.preventDefault();
+      e.stopPropagation();
+      window.homeAPI.goBack();
+    }
+  }, true);
+  // 若发生滑动，阻止右键菜单
+  document.addEventListener('contextmenu', function(e) {
+    if (moved) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+})();
+`;
 
 export class ViewManager {
     private mainWindow: BrowserWindow;
@@ -103,6 +134,7 @@ export class ViewManager {
             this.view.webContents.on('did-finish-load', () => {
                 try { this.view!.webContents.executeJavaScript(layoutFixerScript); } catch (e) {}
                 try { this.view!.webContents.executeJavaScript(immersiveDragScript); } catch (e) {}
+                try { this.view!.webContents.executeJavaScript(rightSwipeScript); } catch (e) {}
                 this.applyLayoutLock();
             });
 
@@ -240,5 +272,16 @@ export class ViewManager {
     /** 🆕 返回当前加载的 URL */
     public getCurrentURL(): string {
         return this.view?.webContents.getURL() ?? '';
+    }
+
+    /** 🆕 是否有上一页可后退 */
+    public canGoBack(): boolean {
+        return this.view?.webContents.canGoBack() ?? false;
+    }
+
+    /** 🆕 后退到上一页 */
+    public goBack() {
+        if (!this.view?.webContents.canGoBack()) return;
+        this.view.webContents.goBack();
     }
 }

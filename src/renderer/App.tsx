@@ -9,6 +9,7 @@ const App: React.FC = () => {
   const [isForcePage, setIsForcePage] = useState(true);
   const [isImmersive, setIsImmersive] = useState(false);
   const [currentShortcut, setCurrentShortcut] = useState('未设置');
+  const [canGoBack, setCanGoBack] = useState(false); // 🆕
 
   // ── 同步视图状态 ──
   useEffect(() => {
@@ -54,6 +55,16 @@ const App: React.FC = () => {
   const handleToggleForce = () => window.electron.toggleForceSinglePage?.();
   const handleMinimize   = () => window.electron.minimizeWindow?.();
   const handleClose      = () => window.electron.closeWindow?.();
+  const refreshCanGoBack  = async () => {
+    const r = await window.electron.canGoBack?.();
+    if (r) setCanGoBack(r.canGoBack);
+  };
+
+  // 导航后刷新后退状态
+  const doNavigateWrapped = async (target?: string) => {
+    await doNavigate(target);
+    setTimeout(refreshCanGoBack, 300); // 等 did-finish-load 更新历史栈
+  };
 
   if (isImmersive) return null;
 
@@ -68,10 +79,14 @@ const App: React.FC = () => {
             <button onClick={async () => {
               const r = await window.electron.getCurrentUrl();
               if (r?.url) setCurrentUrl(r.url);
-              // 先通知主进程移走 BrowserView，延迟一帧再展开 UI
+              refreshCanGoBack();
               window.electron.setViewMode?.({ isExpanded: true, isImmersive: false });
               requestAnimationFrame(() => setIsExpanded(true));
             }} className="control-btn icon-only" title="展开搜索">🔍</button>
+            <button onClick={async () => {
+              await window.electron.navigateBack?.();
+              setTimeout(refreshCanGoBack, 300);
+            }} className="control-btn icon-only" title="后退">◀</button>
             <button onClick={handleHome}     className="control-btn icon-only" title="主页">🏠</button>
             <button onClick={handleShortcut} className="control-btn icon-only" title="快捷键">⌨</button>
             <button onClick={handleMinimize} className="control-btn icon-only" title="最小化">─</button>
@@ -93,10 +108,10 @@ const App: React.FC = () => {
             </div>
             <input type="text" value={currentUrl}
               onChange={e => setCurrentUrl(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') doNavigate(); }}
+              onKeyDown={e => { if (e.key === 'Enter') doNavigateWrapped(); }}
               placeholder="当前网址…" className="url-input" autoFocus
             />
-            <button onClick={() => doNavigate()} className="action-btn go-btn">Go</button>
+            <button onClick={() => doNavigateWrapped()} className="action-btn go-btn">Go</button>
           </div>
         ) : null}
         {isExpanded && (

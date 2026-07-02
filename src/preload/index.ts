@@ -4,7 +4,9 @@ import { contextBridge, ipcRenderer } from 'electron';
 const api = {
   navigateTo: (url: string) => ipcRenderer.invoke('navigate-to', url),
   navigateHome: () => ipcRenderer.invoke('navigate-home'), // 🆕
+  navigateBack: () => ipcRenderer.invoke('navigate-back'), // 🆕
   getCurrentUrl: () => ipcRenderer.invoke('get-current-url'), // 🆕
+  canGoBack: () => ipcRenderer.invoke('can-go-back'), // 🆕
 
   // 修改：同时传递展开状态和沉浸状态，以便计算高度
   setViewMode: (status: { isExpanded: boolean; isImmersive: boolean }) =>
@@ -58,6 +60,7 @@ if (process.contextIsolated) {
       dragStart: (sx: number, sy: number) => ipcRenderer.send('immersive-drag-start', sx, sy),
       dragMove: (sx: number, sy: number) => ipcRenderer.send('immersive-drag-move', sx, sy),
       dragEnd: () => ipcRenderer.send('immersive-drag-end'),
+      goBack: () => ipcRenderer.invoke('navigate-back'), // 🆕 右键横滑后退
     });
     // 🆕 收藏添加对话框专用 API
     contextBridge.exposeInMainWorld('bookmarkAPI', {

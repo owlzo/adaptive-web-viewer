@@ -420,6 +420,16 @@ ipcMain.handle('get-current-url', () => {
   return { success: true, url: viewManager?.getCurrentURL() ?? '' };
 });
 
+// 🆕 后退
+ipcMain.handle('navigate-back', async () => {
+  viewManager?.goBack();
+  return { success: true };
+});
+
+ipcMain.handle('can-go-back', () => {
+  return { success: true, canGoBack: viewManager?.canGoBack() ?? false };
+});
+
 // 🟢 对话框内部 IPC 处理器
 ipcMain.handle('dialog-get-current-shortcut', () => {
   return {

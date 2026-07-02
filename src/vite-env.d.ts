@@ -31,9 +31,11 @@ interface IElectronAPI {
   setHideShortcut: (shortcut: string) => Promise<{ success: boolean; error?: string }>;
   openShortcutDialog: () => Promise<{ success: boolean; shortcut?: string | null }>;
 
-  // 🆕 9. 主页 + 收藏
+  // 🆕 9. 主页 + 收藏 + 后退
   navigateHome: () => Promise<{ success: boolean }>;
+  navigateBack: () => Promise<{ success: boolean }>;
   getCurrentUrl: () => Promise<{ success: boolean; url: string }>;
+  canGoBack: () => Promise<{ success: boolean; canGoBack: boolean }>;
   openBookmarkDialog: () => Promise<{ success: boolean; result?: { url: string; alias: string } | null }>;
 }
 
