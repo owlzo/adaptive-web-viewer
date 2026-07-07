@@ -78,10 +78,6 @@ export class ViewManager {
 
     // 🆕 用户手动缩放倍率（1.0 = 无额外缩放，由 Ctrl+滚轮 调节）
     private userZoomFactor: number = 1.0;
-    // 🆕 上次注入 CSS 的 key，用于更新而非重复累积
-    private lastCssKey: string | null = null;
-    // 🆕 防止 applyLayoutLock 并发调用导致 CSS 丢失
-    private isUpdatingCSS: boolean = false;
 
     constructor(window: BrowserWindow) {
         this.mainWindow = window;
@@ -130,12 +126,21 @@ export class ViewManager {
                 this.updateBounds();
             }, 60));
 
-            // 🆕 全局页面加载完成监听：注入脚本 + 应用布局（不受 loadURL 竞态影响）
+            // 🆕 注入布局 style 容器（后续通过 executeJavaScript 直写 textContent，零 IPC）
+            const styleBootstrap = `
+(function(){
+  var s=document.getElementById('awv-layout');
+  if(!s){s=document.createElement('style');s.id='awv-layout';document.head.appendChild(s);}
+})();
+`;
+
+            // 🆕 全局页面加载完成监听
             this.view.webContents.on('did-finish-load', () => {
+                try { this.view!.webContents.executeJavaScript(styleBootstrap); } catch (e) {}
                 try { this.view!.webContents.executeJavaScript(layoutFixerScript); } catch (e) {}
                 try { this.view!.webContents.executeJavaScript(immersiveDragScript); } catch (e) {}
                 try { this.view!.webContents.executeJavaScript(rightSwipeScript); } catch (e) {}
-                this.applyLayoutLock();
+                this.applyZoomAndCSS();
             });
 
             // 🆕 监听用户手动缩放（Ctrl+滚轮 / 触摸板捏合）
@@ -148,7 +153,7 @@ export class ViewManager {
 
                 logger.debug(`User manual zoom: ${zoomDirection}, userZoomFactor=${this.userZoomFactor.toFixed(2)}`);
                 // 统一入口：缩放 + CSS 布局一起更新，确保页面始终填满窗口
-                this.applyLayoutLock();
+                this.applyZoomAndCSS();
             });
 
             logger.info('ViewManager initialized successfully');
@@ -160,9 +165,8 @@ export class ViewManager {
 
     public loadURL(url: string) {
         if (!this.view) return;
-        // 🆕 新页面加载时重置用户手动缩放和CSS key
+        // 🆕 新页面加载时重置用户手动缩放
         this.userZoomFactor = 1.0;
-        this.lastCssKey = null;
         this.view.webContents.loadURL(url)
             .catch(err => {
                 // ERR_ABORTED: 快速导航时前一个页面被中断，正常现象，静默忽略
@@ -175,7 +179,6 @@ export class ViewManager {
     public loadHomePage() {
         if (!this.view) return;
         this.userZoomFactor = 1.46; // 🆕 主页默认缩放倍率
-        this.lastCssKey = null;
         this.view.webContents.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(homePageHTML))
             .catch(() => {});
     }
@@ -206,63 +209,26 @@ export class ViewManager {
             height: bounds.height - topBarHeight
         });
 
-        this.applyLayoutLock();
+        this.applyZoomAndCSS();
     }
 
-    private async applyLayoutLock() {
+    // 🆕 同步缩放 + 直写 CSS（替代旧的 async applyLayoutLock）
+    private applyZoomAndCSS() {
         if (!this.view) return;
-        // 🔒 防止并发调用导致 CSS 丢失
-        if (this.isUpdatingCSS) return;
-        this.isUpdatingCSS = true;
-
-        try {
         const { width: winW, height: winH } = this.view.getBounds();
         if (winW <= 0 || winH <= 0) return;
 
-        // 组合缩放：自适应基础 × 用户手动倍率
         const baseScale = (winW / BASE_DESIGN_WIDTH) * 0.999;
         const effectiveScale = Math.max(0.25, Math.min(5.0, baseScale * this.userZoomFactor));
 
+        // 同步设置 zoom，永不阻塞
         this.view.webContents.setZoomFactor(effectiveScale);
 
-        // body宽度动态适配：无论缩放级别如何，页面始终填满窗口
-        //    bodyCSSWidth × effectiveScale = winW → bodyCSSWidth = winW / effectiveScale
         const bodyWidth = Math.round(winW / effectiveScale);
         const virtualHeight = Math.round(winH / effectiveScale);
-        const css = `
-            html, body {
-                width: ${bodyWidth}px !important;
-                min-width: ${bodyWidth}px !important;
-                max-width: ${bodyWidth}px !important;
-                height: ${virtualHeight}px !important;
-                min-height: ${virtualHeight}px !important;
-                overflow-x: hidden !important;
-                overflow-y: auto !important;
-                margin: 0 !important;
-                padding: 0 !important;
-            }
-            ::-webkit-scrollbar { display: none !important; }
-            video, .xgplayer, .player-container, .bilibili-player-video-wrap {
-                width: 100% !important;
-                height: 100% !important;
-                object-fit: contain !important;
-                max-width: none !important;
-                max-height: none !important;
-            }
-            .main-container, #root, #app { width: 100% !important; max-width: none !important; }
-        `;
-        // 先移除旧 CSS 再注入新 CSS，防止重复累积
-        try {
-            if (this.lastCssKey) {
-                await this.view.webContents.removeInsertedCSS(this.lastCssKey);
-            }
-            this.lastCssKey = await this.view.webContents.insertCSS(css);
-        } catch (e) {
-            logger.error('Failed to update CSS', e);
-        }
-        } finally {
-            this.isUpdatingCSS = false;
-        }
+        const css = `html,body{width:${bodyWidth}px!important;min-width:${bodyWidth}px!important;max-width:${bodyWidth}px!important;height:${virtualHeight}px!important;min-height:${virtualHeight}px!important;overflow-x:hidden!important;overflow-y:auto!important;margin:0!important;padding:0!important}::-webkit-scrollbar{display:none!important}video,.xgplayer,.player-container,.bilibili-player-video-wrap{width:100%!important;height:100%!important;object-fit:contain!important;max-width:none!important;max-height:none!important}.main-container,#root,#app{width:100%!important;max-width:none!important}`;
+        // 直写 DOM style 元素，零异步开销
+        try { this.view.webContents.executeJavaScript(`(function(){var s=document.getElementById('awv-layout');if(s)s.textContent=${JSON.stringify(css)};})()`); } catch (e) {}
     }
 
     public getWebContents(): WebContents | undefined {
