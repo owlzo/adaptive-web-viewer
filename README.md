@@ -124,6 +124,7 @@ Ctrl+Alt+H
 - ✅ **浏览器能力**：页内查找、下载面板、`target=_blank` 处理、`mailto:` 等外链
 - ✅ **资源占用**：Electron 45 + WebContentsView、backgroundThrottling、独立会话分区、移除未用依赖
 - ✅ **工程质量**：Vitest 单元测试 23 项、文件日志轮转、窗口状态持久化
+- ✅ **滚轮修复**：移除 `body` 的 `overflow-x:hidden`（仅保留 `html` 层），修复 B 站等页面加载后鼠标滚轮失效的问题
 
 ### v2.1.0
 - 手动缩放、Toggle 老板键、自适应重构、CSS 去重
