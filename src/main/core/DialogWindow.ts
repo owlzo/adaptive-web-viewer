@@ -3,6 +3,7 @@
 import { BrowserWindow, app } from 'electron';
 import path from 'path';
 import fs from 'fs';
+import { resolveAppIconPath } from './AppIcon';
 
 export function resolvePreload(name: string): string {
   // dist-electron/preload/<name>.js 优先
@@ -22,11 +23,7 @@ export interface DialogOptions {
 
 export function createDialogWindow(opts: DialogOptions): BrowserWindow {
   const parent = BrowserWindow.getFocusedWindow() ?? undefined;
-
-  let iconPath = path.join(__dirname, '../../resources/icon.ico');
-  if (!fs.existsSync(iconPath)) iconPath = path.join(process.cwd(), 'resources/icon.ico');
-  if (!fs.existsSync(iconPath)) iconPath = path.join(__dirname, '../../resources/icon.png');
-  if (!fs.existsSync(iconPath)) iconPath = path.join(process.cwd(), 'resources/icon.png');
+  const iconPath = resolveAppIconPath();
 
   const win = new BrowserWindow({
     width: opts.width,
@@ -40,7 +37,7 @@ export function createDialogWindow(opts: DialogOptions): BrowserWindow {
     alwaysOnTop: true,
     frame: true,
     title: opts.title,
-    icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    icon: iconPath,
     webPreferences: {
       preload: opts.preload,
       contextIsolation: true,
