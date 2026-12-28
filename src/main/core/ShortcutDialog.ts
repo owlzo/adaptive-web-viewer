@@ -3,6 +3,7 @@ import { BrowserWindow, ipcMain } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import { logger } from './Logger';
+import { createDialogWindow, resolvePreload } from './DialogWindow';
 
 let shortcutDialog: BrowserWindow | null = null;
 let pendingResolve: ((result: { hide: string; immersive: string } | null) => void) | null = null;
@@ -12,78 +13,104 @@ const HTML = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>快捷键设置</title>
 <style>
   :root {
-    --primary:#4f6ef7; --primary-hover:#3b5de7; --danger:#f5576c;
-    --bg:#f0f2f5; --card:#fff; --text:#2c3e50; --muted:#8e99a4;
-    --border:#e2e6ea; --radius:10px; --shadow:0 8px 30px rgba(0,0,0,.08);
+    color-scheme: light dark;
+    --bg: #f5f5f7;
+    --card: #ffffff;
+    --text: #1d1d1f;
+    --muted: #6e6e73;
+    --border: rgba(0,0,0,.1);
+    --accent: #007aff;
+    --danger: #ff3b30;
+    --input-bg: #ffffff;
+    --shadow: 0 8px 30px rgba(0,0,0,.08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1e1e1e;
+      --card: #2c2c2e;
+      --text: #f5f5f7;
+      --muted: #a1a1a6;
+      --border: rgba(255,255,255,.12);
+      --accent: #0a84ff;
+      --danger: #ff453a;
+      --input-bg: #3a3a3c;
+      --shadow: 0 8px 30px rgba(0,0,0,.4);
+    }
   }
   * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { height:100%; }
   body {
-    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
-    background:var(--bg); display:flex; align-items:center; justify-content:center;
-    height:100vh; user-select:none; -webkit-app-region:no-drag;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex; align-items: center; justify-content: center;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
   }
-  .card { width:400px; background:var(--card); border-radius:var(--radius); box-shadow:var(--shadow); padding:24px 24px 18px; }
-  .card h2 { font-size:17px; font-weight:600; color:var(--text); margin-bottom:18px; text-align:center; }
+  .card { width: 400px; background: var(--card); border-radius: 12px; box-shadow: var(--shadow); padding: 24px 24px 18px; border: 1px solid var(--border); }
+  .card h2 { font-size: 16px; font-weight: 600; line-height: 21px; letter-spacing: -0.1px; color: var(--text); margin-bottom: 18px; text-align: center; }
   .row-shortcut { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
-  .row-shortcut .label { width:70px; font-size:13px; color:var(--text); font-weight:500; flex-shrink:0; }
+  .row-shortcut .label { width:70px; font-size:13px; color: var(--text); font-weight:500; flex-shrink:0; }
   .row-shortcut code {
-    flex:1; display:block; padding:8px 10px; background:#fafbfc;
-    border:2px solid var(--border); border-radius:8px;
-    font-family:"SF Mono","Fira Code","Consolas",monospace;
-    font-size:14px; color:var(--primary); text-align:center;
+    flex:1; display:block; padding:8px 10px; background: var(--input-bg);
+    border:1px solid var(--border); border-radius:7px;
+    font-family: "SF Mono", "Fira Code", "Consolas", monospace;
+    font-size:13px; color: var(--accent); text-align:center;
     min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-    transition:border-color .2s;
+    transition:border-color .2s, box-shadow .2s;
+    height:32px; line-height:15px;
   }
-  .row-shortcut code.capturing { border-color:var(--danger); animation:pulse2 1.2s ease-in-out infinite; }
-  @keyframes pulse2 { 0%,100%{box-shadow:0 0 0 0 rgba(245,87,108,.4)} 50%{box-shadow:0 0 0 8px rgba(245,87,108,0)} }
+  .row-shortcut code.capturing { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(255,59,48,.2); }
   .btn-cap {
-    width:72px; padding:8px 0; border:none; border-radius:8px;
+    width:72px; height:32px; border:none; border-radius:7px;
     font-size:13px; font-weight:600; cursor:pointer; transition:all .2s;
-    background:linear-gradient(135deg,#667eea,#764ba2); color:#fff;
+    background: var(--accent); color:#fff;
     flex-shrink:0; outline:none;
   }
-  .btn-cap:hover { opacity:.92; }
-  .btn-cap:focus-visible { box-shadow:0 0 0 3px rgba(79,110,247,.35); }
-  .btn-cap.capturing { background:linear-gradient(135deg,#f093fb,#f5576c); }
-  .err-msg { display:none; font-size:12px; color:var(--danger); text-align:center; margin-bottom:8px; }
+  .btn-cap:hover { filter: brightness(1.08); }
+  .btn-cap:focus-visible { box-shadow: 0 0 0 3px rgba(0,122,255,.35); }
+  .btn-cap.capturing { background: var(--danger); }
+  .err-msg { display:none; font-size:12px; color: var(--danger); text-align:center; margin-bottom:8px; }
   .err-msg.show { display:block; }
-  .row { display:flex; gap:10px; margin-top:12px; }
+  .row { display:flex; gap:10px; margin-top:16px; }
   .row .btn { flex:1; }
-  .btn { display:block; width:100%; padding:10px 0; border:none; border-radius:8px; font-size:14px; font-weight:600; cursor:pointer; transition:all .2s; outline:none; }
-  .btn:focus-visible { box-shadow:0 0 0 3px rgba(79,110,247,.35); }
-  .btn-save { background:var(--primary); color:#fff; }
-  .btn-save:hover { background:var(--primary-hover); }
-  .btn-cancel { background:#e9ecef; color:var(--text); }
-  .btn-cancel:hover { background:#dee2e6; }
-  .hint { text-align:center; font-size:11px; color:var(--muted); margin-top:10px; }
+  .btn { display:block; width:100%; height:32px; border:none; border-radius:7px; font-size:13px; font-weight:500; cursor:pointer; transition:all .15s; outline:none; font-family: inherit; }
+  .btn:focus-visible { box-shadow: 0 0 0 3px rgba(0,122,255,.35); }
+  .btn-save { background: var(--accent); color:#fff; }
+  .btn-save:hover { filter: brightness(1.08); }
+  .btn-cancel { background: rgba(128,128,128,.14); color: var(--text); }
+  .btn-cancel:hover { background: rgba(128,128,128,.24); }
+  .hint { text-align:center; font-size:11px; line-height:15px; color: var(--muted); margin-top:12px; }
 </style>
 </head>
 <body>
 <div class="card">
-  <h2>⌨️ 快捷键设置</h2>
+  <h2>快捷键设置</h2>
 
   <div class="row-shortcut">
     <span class="label">隐藏窗口</span>
     <code id="codeHide">加载中…</code>
-    <button class="btn-cap" id="capHide" tabindex="0">🎯 捕获</button>
+    <button class="btn-cap" id="capHide" tabindex="0">捕获</button>
   </div>
 
   <div class="row-shortcut">
     <span class="label">沉浸模式</span>
     <code id="codeImm">加载中…</code>
-    <button class="btn-cap" id="capImm" tabindex="0">🎯 捕获</button>
+    <button class="btn-cap" id="capImm" tabindex="0">捕获</button>
   </div>
 
-  <div class="err-msg" id="errMsg">⚠️ <span id="errText"></span></div>
+  <div class="err-msg" id="errMsg"><span id="errText"></span></div>
 
   <div class="row">
     <button class="btn btn-cancel" id="cancelBtn" tabindex="0">取消</button>
     <button class="btn btn-save"   id="saveBtn"   tabindex="0">保存</button>
   </div>
 
-  <p class="hint">点击「捕获」后按组合键自动识别 · Esc 关闭</p>
+  <p class="hint">点击「捕获」后按组合键自动识别 · 需要至少一个修饰键 · Esc 关闭</p>
 </div>
 <script>
 (function () {
@@ -97,9 +124,8 @@ const HTML = `<!DOCTYPE html>
 
   var hideShortcut = '';
   var immShortcut  = '';
-  var activeTarget = null; // 'hide' | 'imm' | null
+  var activeTarget = null;
 
-  // ── 加载 ──
   api.getCurrentShortcut().then(function (r) {
     if (r.success) {
       hideShortcut = r.hideShortcut || '';
@@ -115,7 +141,6 @@ const HTML = `<!DOCTYPE html>
   function showErr(m) { errText.textContent = m; errMsg.classList.add('show'); }
   function clearErr()  { errMsg.classList.remove('show'); }
 
-  // ── 通用捕获 ──
   function startCapture(target) {
     if (activeTarget) return;
     activeTarget = target;
@@ -123,7 +148,7 @@ const HTML = `<!DOCTYPE html>
     var btnEl  = target === 'hide' ? capHide : capImm;
     codeEl.textContent = '请按键…';
     codeEl.classList.add('capturing');
-    btnEl.textContent = '🔴';
+    btnEl.textContent = '…';
     btnEl.classList.add('capturing');
     clearErr();
     document.addEventListener('keydown', onKey, { capture: true });
@@ -131,14 +156,14 @@ const HTML = `<!DOCTYPE html>
 
   function stopCapture(shortcut) {
     if (!activeTarget) return;
-    var target = activeTarget; // 🆕 先保存，再置空
+    var target = activeTarget;
     var codeEl = target === 'hide' ? codeHide : codeImm;
     var btnEl  = target === 'hide' ? capHide : capImm;
     document.removeEventListener('keydown', onKey, true);
     activeTarget = null;
     codeEl.classList.remove('capturing');
     btnEl.classList.remove('capturing');
-    btnEl.textContent = '🎯 捕获';
+    btnEl.textContent = '捕获';
     if (shortcut) {
       if (target === 'hide') hideShortcut = shortcut;
       else immShortcut = shortcut;
@@ -157,6 +182,12 @@ const HTML = `<!DOCTYPE html>
     if (e.altKey) mods.push('Alt');
     var k = e.key;
     if (['Control','Meta','Shift','Alt'].indexOf(k) >= 0) return;
+    // 强制要求至少一个修饰键，或使用功能键
+    var isFunctionKey = /^F([1-9]|1[0-2])$/.test(k);
+    if (mods.length === 0 && !isFunctionKey) {
+      showErr('需要至少一个修饰键（Ctrl / Shift / Alt）');
+      return;
+    }
     var sc = mods.concat(k.length === 1 ? k.toUpperCase() : k).join('+');
     stopCapture(sc);
   }
@@ -166,7 +197,6 @@ const HTML = `<!DOCTYPE html>
   capHide.addEventListener('keydown', function (e) { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); startCapture('hide'); } });
   capImm.addEventListener('keydown',  function (e) { if (e.key==='Enter'||e.key===' ') { e.preventDefault(); startCapture('imm'); } });
 
-  // ── 保存 ──
   function doSave() {
     if (!hideShortcut) { showErr('请设置隐藏窗口快捷键'); return; }
     if (!immShortcut)  { showErr('请设置沉浸模式快捷键'); return; }
@@ -202,38 +232,20 @@ export const ShortcutDialog = {
         return;
       }
 
-      let preloadPath = path.join(__dirname, 'preload/index.js');
-      if (!fs.existsSync(preloadPath)) preloadPath = path.join(__dirname, 'index.js');
-
-      let iconPath = path.join(__dirname, '../../resources/icon.png');
-      if (!fs.existsSync(iconPath)) iconPath = path.join(process.cwd(), 'resources/icon.png');
-
-      shortcutDialog = new BrowserWindow({
+      shortcutDialog = createDialogWindow({
         width: 440,
         height: 320,
-        resizable: false, fullscreenable: false,
-        minimizable: false, maximizable: false,
-        modal: true,
-        parent: BrowserWindow.getFocusedWindow() ?? undefined,
-        alwaysOnTop: true, frame: true,
         title: '快捷键设置 — Adaptive Web Viewer',
-        icon: fs.existsSync(iconPath) ? iconPath : undefined,
-        webPreferences: {
-          preload: preloadPath,
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: false,
-        },
+        preload: resolvePreload('dialog'),
+        html: HTML,
       });
-
-      shortcutDialog.removeMenu();
-      shortcutDialog.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(HTML));
-      _bindClose();
 
       shortcutDialog.on('closed', () => {
         shortcutDialog = null;
         pendingResolve = null;
       });
+
+      _bindClose();
     });
   }
 };

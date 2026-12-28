@@ -1,8 +1,26 @@
 // vite.config.ts
 import { defineConfig } from 'vite'
 import path from 'node:path'
-import electron from 'vite-plugin-electron/simple'
+import electron from 'vite-plugin-electron'
 import react from '@vitejs/plugin-react'
+
+const sharedVite = (outDir: string) => ({
+  build: {
+    outDir,
+    // 多入口构建时不能内联动态导入
+    rollupOptions: {
+      external: ['electron', ...Object.keys(require('./package.json').dependencies || {})],
+      output: {
+        format: 'cjs' as const,
+        entryFileNames: '[name].js',
+        inlineDynamicImports: false,
+      },
+    },
+  },
+})
+
+// 仅最后一个入口负责启动 Electron，避免开发模式下重复启动
+const noStart = () => {}
 
 export default defineConfig({
   // 🟢 1. 防止白屏的关键配置
@@ -10,34 +28,30 @@ export default defineConfig({
 
   plugins: [
     react(),
-    electron({
-      main: {
+    electron([
+      {
         entry: 'src/main/main.ts',
-        vite: {
-          build: {
-            // 🟢 2. 修正这里：直接输出到 dist-electron 根目录
-            // 这样生成的才是 dist-electron/main.js，匹配 package.json 的配置
-            outDir: 'dist-electron',
-            rollupOptions: {
-              external: ['electron', ...Object.keys(require('./package.json').dependencies || {})],
-            },
-          },
-        },
+        onstart: noStart,
+        vite: sharedVite('dist-electron'),
       },
-      preload: {
-        input: 'src/preload/index.ts',
-        vite: {
-          build: {
-            // 🟢 3. Preload 保持在子文件夹，配合 main.ts 的查找逻辑
-            outDir: 'dist-electron/preload',
-            rollupOptions: {
-              external: ['electron', ...Object.keys(require('./package.json').dependencies || {})],
-            },
-          },
-        },
+      {
+        // 主窗口 preload
+        entry: 'src/preload/index.ts',
+        onstart: noStart,
+        vite: sharedVite('dist-electron/preload'),
       },
-      renderer: {},
-    }),
+      {
+        // 网页视图 preload（最小权限）
+        entry: 'src/preload/view.ts',
+        onstart: noStart,
+        vite: sharedVite('dist-electron/preload'),
+      },
+      {
+        // 对话框 preload（快捷键 / 收藏）—— 最后一个入口负责启动 Electron
+        entry: 'src/preload/dialog.ts',
+        vite: sharedVite('dist-electron/preload'),
+      },
+    ]),
   ],
   build: {
     outDir: 'dist/renderer',
