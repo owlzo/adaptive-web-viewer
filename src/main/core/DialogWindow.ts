@@ -23,7 +23,9 @@ export interface DialogOptions {
 export function createDialogWindow(opts: DialogOptions): BrowserWindow {
   const parent = BrowserWindow.getFocusedWindow() ?? undefined;
 
-  let iconPath = path.join(__dirname, '../../resources/icon.png');
+  let iconPath = path.join(__dirname, '../../resources/icon.ico');
+  if (!fs.existsSync(iconPath)) iconPath = path.join(process.cwd(), 'resources/icon.ico');
+  if (!fs.existsSync(iconPath)) iconPath = path.join(__dirname, '../../resources/icon.png');
   if (!fs.existsSync(iconPath)) iconPath = path.join(process.cwd(), 'resources/icon.png');
 
   const win = new BrowserWindow({

@@ -112,6 +112,7 @@ Ctrl+Alt+H
   - Materials / Dark Mode：半透明面板、语义色自动适配
   - Layout：8pt 网格间距
 - **Iconoir**（iconoir.com，MIT License，v7.12.2，1671 个图标，24px 网格 / 1.5px 描边）
+- **应用图标**（原创）：`resources/icon.svg` 矢量源文件，蓝色 macOS 圆角底盘 + 白色浏览器窗口卡片（含交通灯）+ 取景框与对角双箭头（自适应缩放）；由 `npm run icon` 一键生成 1024px `icon.png` 与多尺寸 `icon.ico`（256/128/64/48/40/32/24/20/16，用于打包、窗口、任务栏与托盘）
 
 ## 版本历史
 
@@ -119,6 +120,7 @@ Ctrl+Alt+H
 - ✅ **安全重构**：preload 权限隔离、IPC sender 校验、权限默认拒绝、单实例锁、sandbox
 - ✅ **macOS HIG 界面**：交通灯窗口控制、52px 工具栏、地址栏、查找栏、设置/收藏/关于面板、深色模式
 - ✅ **Iconoir 图标库**：替换全部 emoji 图标
+- ✅ **原创应用图标**：SVG 源文件 + `npm run icon` 生成多尺寸 ICO，用于 exe、窗口、任务栏与托盘
 - ✅ **导航状态机**：标题/图标/URL 实时同步，前进/刷新/停止，错误页与崩溃恢复
 - ✅ **缩放重写**：三种模式、按站记忆、HUD、可见滚动条、设计宽度可配
 - ✅ **浏览器能力**：页内查找、下载面板、`target=_blank` 处理、`mailto:` 等外链

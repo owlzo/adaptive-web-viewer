@@ -188,7 +188,9 @@ function createWindow() {
   let preloadPath = path.join(__dirname, 'preload', 'index.js');
   if (!fs.existsSync(preloadPath)) preloadPath = path.join(__dirname, 'index.js');
 
-  let iconPath = path.join(__dirname, '../../resources/icon.png');
+  let iconPath = path.join(__dirname, '../../resources/icon.ico');
+  if (!fs.existsSync(iconPath)) iconPath = path.join(process.cwd(), 'resources/icon.ico');
+  if (!fs.existsSync(iconPath)) iconPath = path.join(__dirname, '../../resources/icon.png');
   if (!fs.existsSync(iconPath)) iconPath = path.join(process.cwd(), 'resources/icon.png');
 
   const bounds = restoreBounds();
@@ -323,10 +325,25 @@ function rebuildTrayMenu() {
   tray.setContextMenu(contextMenu);
 }
 
+function resolveTrayIcon() {
+  // 多尺寸 ICO 优先（Windows 任务栏/托盘清晰度最佳），退回 PNG
+  const candidates = [
+    path.join(__dirname, '../../resources/icon.ico'),
+    path.join(process.cwd(), 'resources/icon.ico'),
+    path.join(__dirname, '../../resources/icon.png'),
+    path.join(process.cwd(), 'resources/icon.png'),
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) {
+      const img = nativeImage.createFromPath(p);
+      if (!img.isEmpty()) return img;
+    }
+  }
+  return nativeImage.createEmpty();
+}
+
 function createTray() {
-  let iconPath = path.join(__dirname, '../../resources/icon.png');
-  if (!fs.existsSync(iconPath)) iconPath = path.join(process.cwd(), 'resources/icon.png');
-  const icon = nativeImage.createFromPath(iconPath);
+  const icon = resolveTrayIcon();
 
   tray = new Tray(icon);
   tray.setToolTip('Adaptive Web Viewer');
