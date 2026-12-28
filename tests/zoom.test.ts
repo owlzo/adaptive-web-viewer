@@ -60,7 +60,10 @@ describe('zoom 计算', () => {
     expect(css).toContain('width:1440px!important');
     expect(css).toContain('min-width:1440px!important');
     expect(css).toContain('max-width:1440px!important');
-    expect(css).toContain('overflow-x:hidden!important');
+    // 仅 html 层阻止横向滚动；body 不得再设 overflow-x，
+    // 否则 html+body 同时 overflow-x:hidden 且 body 定宽时 Chromium 滚轮滚动失效（B 站复现）
+    expect(css).toContain('html{overflow-x:hidden!important}');
+    expect(css).not.toMatch(/body\{[^}]*overflow-x/);
     // 不再隐藏滚动条
     expect(css).not.toContain('::-webkit-scrollbar{display:none');
     expect(css).toContain('::-webkit-scrollbar{width:8px');

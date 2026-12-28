@@ -50,7 +50,7 @@ export function buildLayoutCSS(bodyWidth: number): string {
   return (
     `html{overflow-x:hidden!important}` +
     `body{width:${bodyWidth}px!important;min-width:${bodyWidth}px!important;max-width:${bodyWidth}px!important;` +
-    `box-sizing:border-box!important;overflow-x:hidden!important}` +
+    `box-sizing:border-box!important}` +
     `::-webkit-scrollbar{width:8px;height:8px}` +
     `::-webkit-scrollbar-thumb{background:rgba(128,128,128,.45);border-radius:4px}` +
     `::-webkit-scrollbar-thumb:hover{background:rgba(128,128,128,.7)}` +
